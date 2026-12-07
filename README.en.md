@@ -24,7 +24,7 @@ Velo is an application launcher for **Windows 10 / 11 x64**, built with **Rust +
 
 The native UI and application logic run in a single process. Settings, the app index and usage history stay on your computer. Choose a list or icon grid and a light or dark theme. This page accompanies the [primary Chinese documentation](README.md).
 
-> **v0.13.4** fixes installation directory checks, supports separate installations in different directories, and updates the running copy in place. Installers are currently unsigned. [v0.13.4 release notes (Chinese)](docs/releases/0.13.4.md)
+> **v0.14.0** adds the All apps section with per-app hiding, Tab filtering for apps/files, and a default `Ctrl+Space` hotkey; workspace and launch-group features were removed. Installers are currently unsigned. [v0.14.0 release notes (Chinese)](docs/releases/0.14.0.md)
 
 ## Screenshots
 
