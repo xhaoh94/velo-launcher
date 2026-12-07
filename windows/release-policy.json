@@ -1,13 +1,13 @@
 {
   "DefaultRenderer": "software",
   "AlternateRenderer": "femtovg",
-  "Scope": "Velo 0.14.1 local formal package: locked-toolchain Windows 11 x64 product verification for both renderers, desktop smoke checks, redesigned settings page, Software portable startup, and release asset checks. No GitHub publication was requested or performed.",
-  "Evidence": "docs/baselines/2026-12-07-v0.14.1/README.md",
-  "LicenseReview": "docs/baselines/2026-12-07-v0.14.1/README.md",
-  "ReleaseTag": "v0.14.1",
+  "Scope": "Velo 0.14.2 local formal package: locked-toolchain Windows 11 x64 product verification for both renderers, desktop smoke checks, category-sidebar settings redesign, Software portable startup, and release asset checks. No GitHub publication was requested or performed.",
+  "Evidence": "docs/baselines/2026-12-07-v0.14.2/README.md",
+  "LicenseReview": "docs/baselines/2026-12-07-v0.14.2/README.md",
+  "ReleaseTag": "v0.14.2",
   "G4Passed": true,
   "RedistributionCleared": true,
   "PublicReleaseApproved": true,
-  "Approval": "Repository owner requested a local formal package of v0.14.1 on 2026-12-07 (Asia/Shanghai). The package is for local use; no GitHub release, tag publication or asset upload was requested or performed.",
-  "ReleaseEvidence": "docs/baselines/2026-12-07-v0.14.1/README.md"
+  "Approval": "Repository owner requested a local formal package of v0.14.2 on 2026-12-07 (Asia/Shanghai). The package is for local use; no GitHub release, tag publication or asset upload was requested or performed.",
+  "ReleaseEvidence": "docs/baselines/2026-12-07-v0.14.2/README.md"
 }
