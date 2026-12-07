@@ -22,9 +22,9 @@
 
 Velo is an application launcher for **Windows 10 / 11 x64**, built with **Rust + Slint** and a Simplified Chinese interface. Press `Ctrl+Space`, search by name, Chinese pinyin or initials, and press `Enter`. Pinned apps, frequently used apps, remaining GUI apps and searchable Windows shortcuts share one window.
 
-The native UI and application logic run in a single process. Settings, the app index and usage history stay on your computer. Choose a list or icon grid and a light or dark theme. This page accompanies the [primary Chinese documentation](README.md).
+The native UI and application logic run in a single process. Settings, the app index and usage history stay on your computer. A light or dark theme is available, with a list layout by default. This page accompanies the [primary Chinese documentation](README.md).
 
-> **v0.14.0** adds the All apps section with per-app hiding, Tab filtering for apps/files, and a default `Ctrl+Space` hotkey; workspace and launch-group features were removed. Installers are currently unsigned. [v0.14.0 release notes (Chinese)](docs/releases/0.14.0.md)
+> **v0.14.1** redesigns Settings into a single page, removes the backup and space-launch options, and groups appearance, app behavior, search/indexing and version updates. Installers are currently unsigned. [v0.14.1 release notes (Chinese)](docs/releases/0.14.1.md)
 
 ## Screenshots
 
@@ -67,13 +67,13 @@ See the [screenshot directory](docs/images/README.md) for more captures and prom
 - **Quick access**: pin apps and folders to home. The All apps grid hides console tools such as `bash` and `go`, plus internal updaters, libraries and helpers under Program Files that have no Start menu or desktop entry. Right-click Hide removes any app from Home, and the same menu restores it after searching; Windows shortcuts remain searchable by Chinese, English, pinyin and abbreviations.
 - **Result actions**: ranked list and grid views; context menus can launch, open the installation directory, run as administrator or pin an app.
 - **Custom items**: drag, select, or paste paths to add folders, `.exe`, `.lnk`, and `.url` files. Search for them by name or pin them to Home. Steam game shortcuts on the desktop or in the Start menu appear after an index refresh.
-- **Appearance and preferences**: light, dark or system theme, list or grid layout, login startup, result limits, ranking weights and index refresh settings. The window has a thin outline that follows the theme and uses native rounded corners on Windows 11.
-- **Local data and backups**: background index refresh, visible-range icon loading with a cache budget, and backups of saved configuration.
+- **Appearance and preferences**: light, dark or system theme, login startup, ranking weights and index refresh settings. The window has a thin outline that follows the theme and uses native rounded corners on Windows 11.
+- **Local data**: background index refresh and visible-range icon loading with a cache budget.
 - **Updates**: GitHub Releases checks, SHA-256 verification, configuration backup before installation, and system-installer upgrades that preserve settings.
 
 **New in 0.11.0**
 
-- **Everything file search**: enable and save in Settings / Search, then type once to search apps and files together. Press `Tab` to switch between All, Apps and Files; All lists apps first. Supports names, paths, Everything syntax, opening, revealing, copying paths and pagination; file results rank exact filenames first, then prefix, suffix and contains matches. Disabled by default; requires an installed and running default Everything instance. See the [guide](docs/user-guide.md#everything-文件搜索).
+- **Everything file search**: enable and save in Settings / Search & Index, then type once to search apps and files together. Press `Tab` to switch between All, Apps and Files; All lists apps first. Supports names, paths, Everything syntax, opening, revealing, copying paths and pagination; file results rank exact filenames first, then prefix, suffix and contains matches. Disabled by default; requires an installed and running default Everything instance. See the [guide](docs/user-guide.md#everything-文件搜索).
 
 ## Download and install
 
@@ -102,15 +102,15 @@ If a custom item cannot be found, Velo offers to remove its library entry and an
 
 Common controls:
 
-- **Show / hide**: `Ctrl+Space`, configurable in Settings / Hotkeys.
+- **Show / hide**: `Ctrl+Space`, configurable in Settings / App behavior.
 - **Select**: `↑` / `↓`; home and grid views also support `←` / `→`.
 - **Launch**: `Enter`; `Space` is also enabled by default.
 - **Clear / return / hide**: `Esc`, according to the current page and input state.
 - **Result menu**: right-click or `Shift+F10`.
-- **Settings**: `Ctrl+,` or the gear button. Backups are under Settings / Backup; updates are under Settings / About.
+- **Settings**: `Ctrl+,` or the gear button. The single settings page manages appearance, app behavior, search/indexing and version updates.
 - **Exit completely**: right-click the Velo tray icon and choose Exit.
 
-For queries containing spaces, such as `visual studio`, disable space-to-launch in Settings / General. During IME composition, confirmation, spaces, arrows and `Esc` go to the input method first. Space always types a space in Everything file mode.
+For queries containing spaces, such as `visual studio`, Space always types a space. During IME composition, confirmation, spaces, arrows and `Esc` go to the input method first.
 
 An optional setting suppresses the hotkey while another app is fullscreen; tray access remains available. See the [Chinese user guide](docs/user-guide.md) for more operations, storage details and troubleshooting.
 
@@ -171,7 +171,7 @@ docs/                User/developer guides, releases and validation evidence
 
 The following guides are primarily in Chinese:
 
-- [User guide](docs/user-guide.md): custom apps, file search, backups, updates and troubleshooting.
+- [User guide](docs/user-guide.md): custom apps, file search, updates and troubleshooting.
 - [Development guide](docs/development.md): prerequisites, preview, validation, cleanup and packaging.
 - [Rust engineering](docs/rust-engineering.md): modules, thread boundaries, instance isolation and compatibility contracts.
 - [Windows shortcuts](docs/system-shortcuts.md): available entries and Windows compatibility.
@@ -194,4 +194,4 @@ Open an [issue](https://github.com/HBLADEH/velo-launcher/issues) with the Window
 
 Velo uses the [MIT License](LICENSE). Dependencies retain their own terms.
 
-The interface uses [Slint](https://slint.dev/) under Royalty-free 2.0 and [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) under MIT. Settings / About provides the actual `AboutSlint` and third-party notices; full license texts ship in the installer and license archive. See [asset provenance](ui/assets/README.md) and [licenses/](licenses/).
+The interface uses [Slint](https://slint.dev/) under Royalty-free 2.0 and [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) under MIT. Settings / Version & updates provides the actual `AboutSlint` and third-party notices; full license texts ship in the installer and license archive. See [asset provenance](ui/assets/README.md) and [licenses/](licenses/).

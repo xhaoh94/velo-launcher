@@ -47,7 +47,6 @@ pub struct Context {
     pub input_focused: bool,
     pub home: bool,
     pub query_empty: bool,
-    pub space_launch: bool,
     pub everything_enabled: bool,
     pub search_filter: i32,
 }
@@ -137,17 +136,15 @@ pub fn command_with_modifiers(
         } else {
             Command::OpenFile(true)
         }
-    } else if key(Key::Return)
-        || (text == " " && context.space_launch && context.search_filter != 2)
-    {
+    } else if key(Key::Return) {
         if repeat {
             Command::Consume
         } else {
             Command::Choose
         }
     } else {
-        // Fixed fixtures leave space_launch disabled. Clipboard/selection,
-        // deletion, cursor motion and other editing stay in native TextInput.
+        // Clipboard/selection, deletion, spaces, cursor motion and other
+        // editing stay in native TextInput.
         return None;
     })
 }
@@ -169,7 +166,6 @@ mod tests {
             input_focused: true,
             home: true,
             query_empty: true,
-            space_launch: false,
             everything_enabled: false,
             search_filter: 0,
         }
@@ -335,7 +331,6 @@ mod tests {
 
         let files = Context {
             search_filter: 2,
-            space_launch: true,
             everything_enabled: true,
             query_empty: false,
             home: false,
@@ -412,27 +407,5 @@ mod tests {
         ] {
             assert_eq!(command(&text, false, false, &modal), None);
         }
-    }
-
-    #[test]
-    fn configured_space_launch_respects_composition_and_repeat() {
-        let context = Context {
-            space_launch: true,
-            ..context()
-        };
-        assert_eq!(command(" ", false, false, &context), Some(Command::Choose));
-        assert_eq!(command(" ", false, true, &context), Some(Command::Consume));
-        assert_eq!(
-            command(
-                " ",
-                false,
-                false,
-                &Context {
-                    composing: true,
-                    ..context
-                }
-            ),
-            None
-        );
     }
 }

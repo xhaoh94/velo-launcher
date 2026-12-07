@@ -287,7 +287,6 @@ impl Controller {
                     }
                     app.set_grid_results(snapshot.config.result_layout == "grid");
                     self.files.configure(&snapshot.config.everything);
-                    app.set_space_launch(snapshot.config.space_launch);
                     app.set_disable_hotkey_fullscreen(snapshot.config.disable_hotkey_fullscreen);
                     app.set_custom_items(
                         Rc::new(VecModel::from(
@@ -626,7 +625,6 @@ impl Controller {
         }
         app.set_is_home(home);
         app.set_item_count(snapshot.catalog.len() as i32);
-        app.set_space_launch(snapshot.config.space_launch);
         let model = |items: &[Arc<AppItem>]| -> ModelRc<LauncherItem> {
             Rc::new(VecModel::from(
                 items
@@ -846,8 +844,6 @@ impl Controller {
         let c = &snapshot.config;
         app.set_settings_draft(SettingsDraft {
             startup: !app.get_portable_distribution() && c.launch_at_startup,
-            space: c.space_launch,
-            maximum: c.max_results.to_string().into(),
             fullscreen: c.disable_hotkey_fullscreen,
             everything: c.everything.enabled,
             everything_executable: c.everything.executable.as_str().into(),
@@ -856,7 +852,6 @@ impl Controller {
                 "dark" => 2,
                 _ => 0,
             },
-            layout: i32::from(c.result_layout == "grid"),
             fuzzy: c.search.fuzzy,
             weight: c.search.history_weight.to_string().into(),
             program_files: c.scan_program_files,
@@ -892,20 +887,15 @@ impl Controller {
         };
         let draft = app.get_settings_draft();
         let mut config = snapshot.config.as_ref().clone();
-        let (Ok(maximum), Ok(weight), Ok(refresh)) = (
-            draft.maximum.trim().parse(),
-            draft.weight.trim().parse(),
-            draft.refresh.trim().parse(),
-        ) else {
-            app.set_settings_notice("请输入有效的结果数、历史权重和刷新间隔".into());
+        let (Ok(weight), Ok(refresh)) = (draft.weight.trim().parse(), draft.refresh.trim().parse())
+        else {
+            app.set_settings_notice("请输入有效的历史权重和刷新间隔".into());
             return;
         };
-        config.max_results = maximum;
         config.search.history_weight = weight;
         config.refresh_minutes = refresh;
         config.hotkey = app.get_hotkey_draft().to_string();
         config.launch_at_startup = draft.startup;
-        config.space_launch = draft.space;
         config.disable_hotkey_fullscreen = draft.fullscreen;
         config.theme = match draft.theme {
             1 => "light",
@@ -913,7 +903,6 @@ impl Controller {
             _ => "system",
         }
         .into();
-        config.result_layout = if draft.layout == 1 { "grid" } else { "list" }.into();
         config.search.fuzzy = draft.fuzzy;
         config.everything.enabled = draft.everything;
         config.everything.executable = draft.everything_executable.trim().to_owned();

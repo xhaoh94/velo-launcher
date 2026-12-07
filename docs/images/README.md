@@ -9,7 +9,7 @@
 - 历史首页展示固定项目、常用项目和系统快捷；当前版本首页改为固定项目、常用项目和所有应用。 [浅色首页](home-light.png) · [深色首页](home-dark.png)
 - 搜索「演示」查看同一组 6 个应用的名称、图标和列表路径。 [列表](search-list.png) · [六列网格](search-grid.png) · [7-Zip 原生菜单](context-menu.png)
 - 搜索「会议纪要」返回 5 个示例文件与文件夹，截图选中了文本纪要。 [文件搜索](everything-search.png) · [Everything 设置](everything-settings.png)
-- 设置和自定义项目页面。 [外观](appearance.png) · [自定义项目](custom-apps.png) · [配置备份](config-backup.png) · [关于](about.png)
+- 历史设置和自定义项目页面。 [外观](appearance.png) · [自定义项目](custom-apps.png) · [关于](about.png)
 
 ## 官网用图
 

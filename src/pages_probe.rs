@@ -141,7 +141,7 @@ impl Controller {
             {
                 self.check(app.get_input_text() == QUERY, "isolated_catalog_loaded")?;
                 if self.restart {
-                    self.check(app.get_grid_results(), "saved_grid_reloaded")?;
+                    self.check(!app.get_grid_results(), "saved_layout_stays_list")?;
                     self.check(
                         app.get_result_items().row_data(0).is_some_and(|i| i.pinned),
                         "pin_survives_restart",
@@ -182,44 +182,30 @@ impl Controller {
                 app.set_dark_theme(false);
                 self.stage.set(10);
             }
-            stage @ 10..=23 => {
-                let tab = (stage - 10) % 7;
-                let dark = stage >= 17;
-                self.check(
-                    app.get_appearance_open() && app.get_settings_tab() == i32::from(tab),
-                    &format!("settings_tab_{tab}_{}", if dark { "dark" } else { "light" }),
-                )?;
-                self.picture(
-                    app,
-                    format!("settings-{}-{tab}.png", if dark { "dark" } else { "light" }),
-                )?;
-                if stage < 23 {
-                    app.set_settings_tab(i32::from((tab + 1) % 7));
-                    if stage == 16 {
-                        app.set_dark_theme(true);
-                    }
-                    self.stage.set(stage + 1);
-                } else {
-                    let mut draft = app.get_settings_draft();
-                    draft.layout = 1;
-                    draft.theme = 1;
-                    draft.maximum = "20".into();
-                    draft.space = false;
-                    draft.updates = false;
-                    draft.startup = false;
-                    app.set_settings_draft(draft);
-                    app.invoke_settings_save();
-                    self.stage.set(24);
-                }
+            10 => {
+                self.check(app.get_appearance_open(), "settings_open")?;
+                self.picture(app, "settings-light.png".into())?;
+                app.set_dark_theme(true);
+                self.stage.set(11);
             }
-            24 if !app.get_management_busy()
-                && !app.get_appearance_open()
-                && app.get_grid_results() =>
-            {
+            11 => {
+                self.picture(app, "settings-dark.png".into())?;
+                let mut draft = app.get_settings_draft();
+                draft.theme = 1;
+                draft.updates = false;
+                draft.startup = false;
+                app.set_settings_draft(draft);
+                app.invoke_settings_save();
+                self.stage.set(24);
+            }
+            24 if !app.get_management_busy() && !app.get_appearance_open() => {
                 self.check(
                     app.get_hotkey_error().is_empty(),
                     "settings_committed_to_platform_and_store",
                 )?;
+                // The layout preference is no longer editable, but grid rendering
+                // remains part of the component contract.
+                app.set_grid_results(true);
                 Self::query(app, "系统");
                 self.stage.set(25);
             }
@@ -288,6 +274,7 @@ impl Controller {
                 self.stage.set(51);
             }
             51 if app.get_result_items().row_count() > 6 => {
+                app.set_grid_results(true);
                 let first = app.get_selected_id();
                 let query = app.get_input_text();
                 Self::key(app, slint::platform::Key::RightArrow);
@@ -366,15 +353,8 @@ impl Controller {
                 self.picture(app, "custom-applications.png".into())?;
                 app.invoke_show_import(false);
                 app.invoke_show_appearance(true);
-                app.set_settings_tab(5);
-                app.invoke_backup_requested(false);
-                self.stage.set(28);
-            }
-            28 if !app.get_management_busy() && !app.get_backup_path().is_empty() => {
-                self.check(true, "backup_callback_returns_saved_original")?;
-                self.picture(app, "backup-created.png".into())?;
                 let mut draft = app.get_settings_draft();
-                draft.maximum = "17".into();
+                draft.weight = "2".into();
                 app.set_settings_draft(draft);
                 app.invoke_hide_requested();
                 self.stage.set(29);
@@ -383,7 +363,7 @@ impl Controller {
                 self.check(
                     !app.get_presented()
                         && app.get_appearance_open()
-                        && app.get_settings_draft().maximum == "17",
+                        && app.get_settings_draft().weight == "2",
                     "hide_preserves_settings_draft",
                 )?;
                 let toggle = crate::platform::windows::desktop::Event::Toggle as i32;
@@ -391,7 +371,7 @@ impl Controller {
                 self.check(
                     app.get_presented()
                         && app.get_appearance_open()
-                        && app.get_settings_draft().maximum == "17",
+                        && app.get_settings_draft().weight == "2",
                     "tray_show_preserves_settings_draft",
                 )?;
                 app.invoke_desktop_event(toggle);
@@ -459,7 +439,7 @@ impl Controller {
             44 if app.get_confirmation_open() && app.get_confirmation_layout_ready() => {
                 Self::key(app, Key::Tab);
                 Self::key(app, Key::Return);
-                self.stage.set(60);
+                self.stage.set(45);
             }
             45 if !app.get_management_busy() => {
                 self.check(

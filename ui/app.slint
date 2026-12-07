@@ -79,7 +79,6 @@ export component AppWindow inherits Window {
     in-out property <int> search-filter: 0;
     in property <bool> scanning: false;
     in property <string> business-status;
-    in property <bool> space-launch: false;
     in property <int> business-revision: 0;
     in property <bool> grid-results: false;
     out property <int> grid-columns: root.columns-for-width(root.viewport-width);
@@ -596,7 +595,6 @@ export component AppWindow inherits Window {
                     for key in (!root.is-home && !root.app-list ? ["↑", "↓", "←", "→"] : ["↑", "↓"]): FooterKey { label: key; }
                     FooterHint { text: "选择"; }
                     FooterKey { icon-key: "enter"; }
-                    if root.space-launch && root.search-filter != 2: FooterKey { width: 42px; label: "Space"; }
                     FooterHint { text: root.search-filter == 2 ? "打开" : "启动"; }
                     if root.files-shown && !root.is-home: FooterHint { text: "Ctrl+↵ 定位"; }
                     FooterKey { width: 28px; label: "Esc"; }
@@ -695,7 +693,7 @@ export component AppWindow inherits Window {
             draft <=> root.settings-draft; hotkey <=> root.hotkey-draft; tab <=> root.settings-tab;
             current-hotkey: root.hotkey-current; hotkey-keys: root.hotkey-parts(root.hotkey-draft); hotkey-error: root.hotkey-error; recording: root.hotkey-recording;
             busy: root.management-busy; notice: root.settings-notice;
-            backup-path: root.backup-path; data-directory: root.data-directory; count: root.item-count;
+            data-directory: root.data-directory; count: root.item-count;
             portable-distribution: root.portable-distribution;
             scanning: root.scanning; scan-status: root.business-status; renderer: root.renderer-label; product-version: root.product-version; licenses: root.third-party-licenses;
             update-message: root.update-message; update-notes: root.update-notes; update-release-label: root.update-release-label;
@@ -707,8 +705,6 @@ export component AppWindow inherits Window {
             record(enabled) => { root.hotkey-record(enabled); }
             manage => { root.import-return-settings = true; root.show-import(true); }
             refresh => { root.refresh-requested(); }
-            backup => { root.backup-requested(false); }
-            open-backups => { root.backup-requested(true); }
             check-update => { root.update-requested(false); }
             install-update => { root.update-requested(true); }
             drag => { root.drag-requested(); }

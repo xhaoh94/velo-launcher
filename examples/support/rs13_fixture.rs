@@ -96,7 +96,6 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
     app.set_business_enabled(true);
     app.set_is_home(true);
     app.set_grid_results(false);
-    app.set_space_launch(scene.ends_with("-space"));
     app.set_input_text("".into());
     app.set_scanning(false);
     app.set_hotkey_recording(false);
@@ -117,8 +116,8 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
     app.set_update_busy(false);
     app.set_update_progress_visible(false);
     app.set_update_progress_detail("".into());
-    app.set_hotkey_current("Alt+Space".into());
-    app.set_hotkey_draft("Alt+Space".into());
+    app.set_hotkey_current("Ctrl+Space".into());
+    app.set_hotkey_draft("Ctrl+Space".into());
     app.set_item_count(8);
     app.set_data_directory(r"C:\VeloFixture\data".into());
     app.set_third_party_licenses(
@@ -140,13 +139,10 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
     );
     app.set_settings_draft(SettingsDraft {
         startup: false,
-        space: true,
-        maximum: "8".into(),
         fullscreen: false,
         everything: false,
         everything_executable: "".into(),
         theme: if dark { 2 } else { 1 },
-        layout: 0,
         fuzzy: true,
         weight: "1".into(),
         program_files: true,
@@ -294,12 +290,12 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
 // event-loop pass. Apply bottom states afterwards, before the later capture.
 pub fn settle(app: &AppWindow, scene: &str) {
     match scene {
-        "settings-4-bottom" => app.set_settings_scroll_y(-69.0),
-        "settings-5-bottom" => app.set_settings_scroll_y(-29.0),
-        "update" => app.set_settings_scroll_y(-220.0),
+        "settings-4-bottom" => app.set_settings_scroll_y(-430.0),
+        "settings-5-bottom" => app.set_settings_scroll_y(-1080.0),
+        "update" => app.set_settings_scroll_y(-1080.0),
         "settings-6-bottom" => {
             app.invoke_show_licenses(true);
-            app.set_settings_scroll_y(-950.0);
+            app.set_settings_scroll_y(-1320.0);
         }
         _ => {}
     }

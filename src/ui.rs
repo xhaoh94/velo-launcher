@@ -171,7 +171,6 @@ pub fn connect_commands(
             input_focused: app.get_input_has_focus(),
             home: app.get_is_home() || (app.get_search_filter() != 2 && app.get_grid_results()),
             query_empty: app.get_input_text().is_empty(),
-            space_launch: app.get_space_launch(),
             everything_enabled: app.get_everything_enabled(),
             search_filter: app.get_search_filter(),
         };
