@@ -550,7 +550,7 @@ impl Controller {
             let importing = controller
                 .app
                 .upgrade()
-                .is_some_and(|app| app.get_import_open() || app.get_groups_open());
+                .is_some_and(|app| app.get_import_open());
             let modal = controller
                 .app
                 .upgrade()
@@ -591,10 +591,6 @@ impl Controller {
         };
         if app.get_native_dialog_active() {
             self.log("global_hotkey", "action=None native_dialog=true");
-            return;
-        }
-        if app.get_workspace_recording() {
-            app.invoke_workspace_recorded_chord(text.into());
             return;
         }
         let action = self.state.borrow().hotkey(
@@ -677,7 +673,6 @@ impl Controller {
             n if n == desktop::Event::EnvironmentChanged as i32 => {
                 if let Some(app) = self.app.upgrade() {
                     app.invoke_environment_changed();
-                    app.invoke_workspace_environment_changed();
                 }
                 self.queue_layout("display_or_resume")
             }
@@ -730,19 +725,11 @@ impl Controller {
         let (Some(native), Some(app)) = (self.native.get(), self.app.upgrade()) else {
             return;
         };
-        let height_for_width = |width| {
+        let height_for_width = |_width| {
             let settings = app.get_appearance_open();
-            let editor = app.get_import_open() || app.get_groups_open();
-            let height = if app.get_file_mode() && !settings && !editor {
-                if app.get_file_loading() {
-                    // Keep the window steady while replacing asynchronous results.
-                    app.get_viewport_height().round() as i32
-                } else {
-                    156 + (app.get_file_items().row_count().max(1) * 58) as i32
-                }
-            } else if !app.get_is_home() && !settings && !editor && app.get_grid_results() {
-                let columns = app.invoke_columns_for_width(width);
-                156 + (app.invoke_result_grid_content_height(columns) as i32).max(160)
+            let editor = app.get_import_open();
+            let height = if !app.get_is_home() && !settings && !editor {
+                (122 + app.invoke_search_content_height().round() as i32).clamp(160, 720)
             } else {
                 geometry::content_height(
                     app.get_is_home(),

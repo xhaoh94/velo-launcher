@@ -96,22 +96,17 @@ impl Controller {
         match self.stage.get() {
             0 if app.get_everything_enabled()
                 && app.get_presented()
-                && app.get_input_has_focus() =>
+                && app.get_input_has_focus()
+                && app.get_search_filter() == 0 =>
             {
-                self.check(!app.get_file_mode(), "starts_in_application_mode")?;
                 self.check(
                     velo_slint::platform::windows::everything::active_workers() == 0,
                     "no_worker_before_first_file_query",
                 )?;
-                Self::query(app, "Velo 原应用查询");
-                self.check(Self::key(app, Key::Tab, false), "tab_switches_mode")?;
+                Self::query(app, "Velo文件验证 ext:txt");
                 self.stage.set(1);
             }
-            1 if app.get_file_mode() => {
-                Self::query(app, "Velo文件验证 ext:txt");
-                self.stage.set(2);
-            }
-            2 if !app.get_file_loading() && app.get_file_items().row_count() == 50 => {
+            1 if !app.get_file_loading() && app.get_file_items().row_count() == 50 => {
                 self.check(app.get_file_total() == 125, "real_query_and_total")?;
                 self.check(
                     velo_slint::platform::windows::everything::active_workers() == 1,
@@ -124,28 +119,21 @@ impl Controller {
                 *self.selected.borrow_mut() = app.get_selected_id();
                 self.picture(app, "files-light.png")?;
                 Self::key(app, Key::Tab, false);
-                self.stage.set(3);
+                self.stage.set(2);
             }
-            3 if !app.get_file_mode() => {
+            2 if app.get_search_filter() == 1 && app.get_file_items().row_count() == 0 => {
                 self.check(
-                    app.get_input_text() == "Velo 原应用查询",
-                    "restores_application_query",
+                    app.get_input_text() == "Velo文件验证 ext:txt",
+                    "application_filter_keeps_query",
                 )?;
                 Self::key(app, Key::Tab, false);
-                self.stage.set(4);
+                self.stage.set(3);
             }
-            4 if app.get_file_mode()
+            3 if app.get_search_filter() == 2
                 && !app.get_file_loading()
                 && app.get_file_items().row_count() == 50 =>
             {
-                self.check(
-                    app.get_input_text() == "Velo文件验证 ext:txt",
-                    "restores_file_query",
-                )?;
-                self.check(
-                    app.get_selected_id() == *self.selected.borrow(),
-                    "restores_file_selection",
-                )?;
+                self.check(app.get_file_total() == 125, "file_filter_keeps_query")?;
                 app.set_native_composing(true);
                 self.check(
                     !Self::key(app, Key::Tab, false) && !Self::key(app, Key::Return, false),
@@ -156,38 +144,38 @@ impl Controller {
                 self.check(!Self::key(app, Key::Tab, false), "native_dialog_owns_tab")?;
                 app.set_native_dialog_active(false);
                 app.invoke_file_load_more();
+                self.stage.set(4);
+            }
+            4 if !app.get_file_loading() && app.get_file_items().row_count() == 100 => {
+                app.invoke_file_load_more();
                 self.stage.set(5);
             }
-            5 if !app.get_file_loading() && app.get_file_items().row_count() == 100 => {
-                app.invoke_file_load_more();
-                self.stage.set(6);
-            }
-            6 if !app.get_file_loading() && app.get_file_items().row_count() == 125 => {
+            5 if !app.get_file_loading() && app.get_file_items().row_count() == 125 => {
                 self.check(app.get_file_total() == 125, "explicit_three_page_loading")?;
                 app.set_dark_theme(true);
-                self.stage.set(7);
+                self.stage.set(6);
             }
-            7 => {
+            6 => {
                 self.picture(app, "files-dark.png")?;
                 Self::query(app, "Velo文件验证不存在");
                 Self::query(app, "Velo文件验证 ext:txt");
-                self.stage.set(8);
+                self.stage.set(7);
             }
-            8 if !app.get_file_loading() && app.get_file_items().row_count() == 50 => {
+            7 if !app.get_file_loading() && app.get_file_items().row_count() == 50 => {
                 self.check(app.get_file_total() == 125, "latest_query_wins")?;
                 app.invoke_file_load_more();
-                self.stage.set(9);
+                self.stage.set(8);
             }
-            9 if !app.get_file_loading() && app.get_file_items().row_count() == 100 => {
+            8 if !app.get_file_loading() && app.get_file_items().row_count() == 100 => {
                 let row = app.get_file_items().row_data(79).ok_or("missing row 80")?;
                 app.set_selected_id(row.path.clone());
                 app.invoke_ensure_selection_visible(79);
                 *self.selected.borrow_mut() = row.path;
                 app.set_presented(false);
                 self.hidden_since.set(Some(Instant::now()));
-                self.stage.set(10);
+                self.stage.set(9);
             }
-            10 => {
+            9 => {
                 if self
                     .hidden_since
                     .get()
@@ -205,9 +193,9 @@ impl Controller {
                 )?;
                 app.set_presented(true);
                 app.invoke_focus_input();
-                self.stage.set(11);
+                self.stage.set(10);
             }
-            11 if !app.get_file_loading() && app.get_file_items().row_count() > 0 => {
+            10 if !app.get_file_loading() && app.get_file_items().row_count() > 0 => {
                 self.check(
                     app.get_file_items().row_count() == 100
                         && app.get_selected_id() == *self.selected.borrow(),
@@ -217,44 +205,62 @@ impl Controller {
                 app.invoke_show_appearance(true);
                 app.set_settings_tab(3);
                 app.set_dark_theme(false);
-                self.stage.set(12);
+                self.stage.set(11);
             }
-            12 => {
+            11 => {
                 self.check(
                     app.get_file_items().row_count() == 0,
                     "settings_page_suspends_file_query",
                 )?;
                 self.picture(app, "everything-settings.png")?;
                 app.invoke_show_appearance(false);
-                self.stage.set(13);
+                self.stage.set(12);
             }
-            13 if !app.get_file_loading() && app.get_file_items().row_count() > 0 => {
+            12 if !app.get_file_loading() && app.get_file_items().row_count() > 0 => {
                 self.check(
                     app.get_file_items().row_count() == 100
                         && app.get_selected_id() == *self.selected.borrow(),
                     "settings_round_trip_restores_two_pages_and_row_80",
                 )?;
                 app.invoke_show_appearance(true);
-                self.stage.set(14);
+                self.stage.set(13);
             }
-            14 if app.get_appearance_open() => {
+            13 if app.get_appearance_open() => {
                 let mut draft = app.get_settings_draft();
                 draft.everything = false;
                 app.set_settings_draft(draft);
                 app.invoke_settings_save();
-                self.stage.set(15);
+                self.stage.set(14);
             }
-            15 if !app.get_everything_enabled()
+            14 if !app.get_everything_enabled()
                 && !app.get_management_busy()
                 && !app.get_appearance_open() =>
             {
                 self.check(
-                    !app.get_file_mode() && app.get_file_items().row_count() == 0,
-                    "disable_clears_mode_and_rows",
+                    app.get_search_filter() == 1 && app.get_file_items().row_count() == 0,
+                    "disable_keeps_application_filter",
                 )?;
                 self.check(
                     !Self::key(app, Key::Tab, false),
                     "disabled_tab_preserves_focus_navigation",
+                )?;
+                app.invoke_show_appearance(true);
+                self.stage.set(15);
+            }
+            15 if app.get_appearance_open() => {
+                let mut draft = app.get_settings_draft();
+                draft.everything = true;
+                app.set_settings_draft(draft);
+                app.invoke_settings_save();
+                self.stage.set(16);
+            }
+            16 if app.get_everything_enabled()
+                && !app.get_management_busy()
+                && !app.get_appearance_open() =>
+            {
+                self.check(
+                    app.get_search_filter() == 0,
+                    "reenable_defaults_to_all_filter",
                 )?;
                 self.passed.set(true);
                 self.timer.stop();

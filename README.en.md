@@ -20,7 +20,7 @@
   <a href="https://github.com/HBLADEH/velo-launcher/issues">Report an issue</a>
 </p>
 
-Velo is an application launcher for **Windows 10 / 11 x64**, built with **Rust + Slint** and a Simplified Chinese interface. Press `Alt+Space`, search by name, Chinese pinyin or initials, and press `Enter`. Pinned apps, frequently used apps and Windows shortcuts share one window.
+Velo is an application launcher for **Windows 10 / 11 x64**, built with **Rust + Slint** and a Simplified Chinese interface. Press `Ctrl+Space`, search by name, Chinese pinyin or initials, and press `Enter`. Pinned apps, frequently used apps, remaining GUI apps and searchable Windows shortcuts share one window.
 
 The native UI and application logic run in a single process. Settings, the app index and usage history stay on your computer. Choose a list or icon grid and a light or dark theme. This page accompanies the [primary Chinese documentation](README.md).
 
@@ -28,16 +28,16 @@ The native UI and application logic run in a single process. Settings, the app i
 
 ## Screenshots
 
-Windows captures of **Velo v0.13.0 Software**, using an independent demo configuration and sample data. The demo enables Everything and the experimental workspace. The interface is in Simplified Chinese. [Capture notes](docs/images/README.md)
+Windows captures of **Velo v0.13.0 Software** are kept as a historical record; launch groups and the experimental workspace have been removed from the current build. The demo enables Everything. The interface is in Simplified Chinese. [Capture notes](docs/images/README.md)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png" />
-    <img src="docs/images/home-light.png" alt="Velo Home with pinned apps and a launch group, frequent items and Windows shortcuts" width="640" />
+    <img src="docs/images/home-light.png" alt="Velo v0.13.0 historical Home with pinned apps, frequent items and the former shortcuts section" width="640" />
   </picture>
 </p>
-<p align="center"><em>Open pinned apps, launch groups, frequent items and Windows shortcuts from Home.</em><br /><a href="docs/images/home-light.png">View light theme</a> · <a href="docs/images/home-dark.png">View dark theme</a></p>
+<p align="center"><em>Historical screenshot: Home now has Pinned, Frequent and All apps sections; system shortcuts remain searchable.</em><br /><a href="docs/images/home-light.png">View light theme</a> · <a href="docs/images/home-dark.png">View dark theme</a></p>
 
 <table>
   <tr><th>List search</th><th>Grid search</th></tr>
@@ -45,20 +45,14 @@ Windows captures of **Velo v0.13.0 Software**, using an independent demo configu
     <td valign="top"><a href="docs/images/search-list.png"><img src="docs/images/search-list.png" alt="List results for public demo apps, with names, paths and selection" width="420" /></a><br />Names, paths and icons, with arrow-key selection and Enter to launch.</td>
     <td valign="top"><a href="docs/images/search-grid.png"><img src="docs/images/search-grid.png" alt="Six demo apps in a six-column grid" width="420" /></a><br />Icons and names in a grid with four-way arrow-key selection.</td>
   </tr>
-  <tr><th>Everything file search</th><th>Launch groups</th></tr>
+  <tr><th>Everything file search</th><th>Native context menu</th></tr>
   <tr>
-    <td valign="top"><a href="docs/images/everything-search.png"><img src="docs/images/everything-search.png" alt="File mode with sample meeting notes selected among other demo files and folders" width="420" /></a><br />Press Tab to search files and folders, then open, reveal or copy paths.</td>
-    <td valign="top"><a href="docs/images/launch-groups.png"><img src="docs/images/launch-groups.png" alt="A focus-work group with Notepad, Calculator and Character Map as its three members" width="420" /></a><br />Drag library apps into a named group, save, then search its name to launch.</td>
-  </tr>
-  <tr><th>Workspace (experimental)</th><th>Gesture pad (experimental)</th></tr>
-  <tr>
-    <td valign="top"><a href="docs/images/workspace-panel.png"><img src="docs/images/workspace-panel.png" alt="Workspace with global actions above and app-specific actions below" width="320" /></a><br />Tap the mouse side button to open the two-section panel.</td>
-    <td valign="top"><a href="docs/images/workspace-gesture.png"><img src="docs/images/workspace-gesture.png" alt="Gesture pad with the launcher highlighted at the top and a release-to-run message in the center" width="298" /></a><br />Hold the side button, move toward a bound direction and release to run.</td>
-  </tr>
-  <tr><th>Native context menu</th><th>Appearance settings</th></tr>
-  <tr>
+    <td valign="top"><a href="docs/images/everything-search.png"><img src="docs/images/everything-search.png" alt="File search results with sample meeting notes selected among other demo files and folders" width="420" /></a><br />Search first, then press Tab to switch between All, Apps and Files; open, reveal or copy paths.</td>
     <td valign="top"><a href="docs/images/context-menu.png"><img src="docs/images/context-menu.png" alt="7-Zip native menu with open, installation directory, administrator launch and unpin actions" width="420" /></a><br />Open installation folders, run as administrator or manage pins.</td>
-    <td valign="top"><a href="docs/images/appearance.png"><img src="docs/images/appearance.png" alt="Windows Blue appearance preview with light theme and list layout selected" width="420" /></a><br />Choose a theme and result layout, then save.</td>
+  </tr>
+  <tr><th colspan="2">Appearance settings</th></tr>
+  <tr>
+    <td colspan="2" align="center"><a href="docs/images/appearance.png"><img src="docs/images/appearance.png" alt="Windows Blue appearance preview with light theme and list layout selected" width="420" /></a><br />Choose a theme and result layout, then save.</td>
   </tr>
 </table>
 
@@ -70,7 +64,7 @@ See the [screenshot directory](docs/images/README.md) for more captures and prom
 - **Window and session**: drag the logo, title or empty header area to move the window. Hiding preserves the current page, search, unsaved settings and update progress.
 - **Application search**: Chinese, English, pinyin, initials, keywords, fuzzy matching and single-character typo tolerance. Ranking considers launch frequency, recent use and query history.
 - **Automatic indexing**: discovers Start menu, desktop, Windows Apps, Program Files and custom-directory apps; merges duplicates and optionally filters uninstall, help and update utilities.
-- **Quick access**: pin apps and folders to home. Search Windows shortcuts by Chinese, English, pinyin and abbreviations.
+- **Quick access**: pin apps and folders to home. The All apps grid hides console tools such as `bash` and `go`, plus internal updaters, libraries and helpers under Program Files that have no Start menu or desktop entry. Right-click Hide removes any app from Home, and the same menu restores it after searching; Windows shortcuts remain searchable by Chinese, English, pinyin and abbreviations.
 - **Result actions**: ranked list and grid views; context menus can launch, open the installation directory, run as administrator or pin an app.
 - **Custom items**: drag, select, or paste paths to add folders, `.exe`, `.lnk`, and `.url` files. Search for them by name or pin them to Home. Steam game shortcuts on the desktop or in the Start menu appear after an index refresh.
 - **Appearance and preferences**: light, dark or system theme, list or grid layout, login startup, result limits, ranking weights and index refresh settings. The window has a thin outline that follows the theme and uses native rounded corners on Windows 11.
@@ -79,8 +73,7 @@ See the [screenshot directory](docs/images/README.md) for more captures and prom
 
 **New in 0.11.0**
 
-- **Everything file search**: enable and save in Settings / Search, then press `Tab` to switch modes. Supports names, paths, Everything syntax, opening, revealing, copying paths and pagination. Disabled by default; requires an installed and running default Everything instance. See the [guide](docs/user-guide.md#everything-文件搜索).
-- **Launch groups**: name a group, drag at least two members from the app library with icons, save, then search the group name to open its members. Running apps are skipped, with per-member results and retry actions. See the [guide](docs/user-guide.md#启动组合).
+- **Everything file search**: enable and save in Settings / Search, then type once to search apps and files together. Press `Tab` to switch between All, Apps and Files; All lists apps first. Supports names, paths, Everything syntax, opening, revealing, copying paths and pagination; file results rank exact filenames first, then prefix, suffix and contains matches. Disabled by default; requires an installed and running default Everything instance. See the [guide](docs/user-guide.md#everything-文件搜索).
 
 ## Download and install
 
@@ -99,7 +92,7 @@ The system installation stores data in `%LOCALAPPDATA%\Velo`. Velo saves a snaps
 ## Quick start
 
 1. Install and start Velo. Wait for the first index; subsequent starts use the cache first.
-2. Press `Alt+Space` and type an app name such as `code`, Chinese text, pinyin or initials.
+2. Press `Ctrl+Space` and type an app name such as `code`, Chinese text, pinyin or initials.
 3. Select a result with the arrow keys and press `Enter`. Use the star button to pin an app to home.
 4. Press `Ctrl+,` to open settings, adjust the hotkey, theme, search preferences or index directories, then save.
 
@@ -109,7 +102,7 @@ If a custom item cannot be found, Velo offers to remove its library entry and an
 
 Common controls:
 
-- **Show / hide**: `Alt+Space`, configurable in Settings / Hotkeys.
+- **Show / hide**: `Ctrl+Space`, configurable in Settings / Hotkeys.
 - **Select**: `↑` / `↓`; home and grid views also support `←` / `→`.
 - **Launch**: `Enter`; `Space` is also enabled by default.
 - **Clear / return / hide**: `Esc`, according to the current page and input state.
@@ -132,7 +125,7 @@ Velo builds an application catalog in the background, searches it in memory as y
 ### Responsibilities
 
 - **Interface**: [ui/](ui/) defines pages, components, themes and motion. [src/ui.rs](src/ui.rs), [src/business.rs](src/business.rs) and related adapters connect Slint models and callbacks to application state.
-- **Application and data**: [src/core/](src/core/) handles configuration, search, history, app libraries, indexing, launch groups, file queries and updates. [service.rs](src/core/service.rs) coordinates bounded workers and snapshots.
+- **Application and data**: [src/core/](src/core/) handles configuration, search, history, app libraries, indexing, file queries and updates. [service.rs](src/core/service.rs) coordinates bounded workers and snapshots.
 - **Windows integration**: [src/platform/windows/](src/platform/windows/) owns window, IME, hotkey, tray, Shell, COM, icon and installation/update system calls.
 - **Entry point**: [src/main.rs](src/main.rs) parses arguments, assembles components and starts the event loop. Slint pages and fixed resources are embedded at build time.
 
@@ -178,7 +171,7 @@ docs/                User/developer guides, releases and validation evidence
 
 The following guides are primarily in Chinese:
 
-- [User guide](docs/user-guide.md): custom apps, file search, launch groups, backups, updates and troubleshooting.
+- [User guide](docs/user-guide.md): custom apps, file search, backups, updates and troubleshooting.
 - [Development guide](docs/development.md): prerequisites, preview, validation, cleanup and packaging.
 - [Rust engineering](docs/rust-engineering.md): modules, thread boundaries, instance isolation and compatibility contracts.
 - [Windows shortcuts](docs/system-shortcuts.md): available entries and Windows compatibility.

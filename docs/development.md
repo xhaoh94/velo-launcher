@@ -27,7 +27,7 @@ rustup toolchain install 1.99.1-x86_64-pc-windows-msvc --profile minimal --compo
 ./scripts/verify-rust.ps1 -Renderer Software -SkipChecks
 ```
 
-预览用 **Ctrl+Alt+K** 呼出，数据保存在 `.dev-data/manual-preview/`，不会接触正式 `%LOCALAPPDATA%\Velo`。从托盘退出预览后再重新构建。`run-preview.ps1` 使用 `target/previews/<renderer>/` 的副本，避免锁定构建产物。Everything 默认关闭；测试前运行 Everything，并在设置 → 搜索中启用、保存后按 Tab 切换。
+预览用 **Ctrl+Alt+K** 呼出，数据保存在 `.dev-data/manual-preview/`，不会接触正式 `%LOCALAPPDATA%\Velo`。从托盘退出预览后再重新构建。`run-preview.ps1` 使用 `target/previews/<renderer>/` 的副本，避免锁定构建产物。Everything 默认关闭；测试前运行 Everything，并在设置 → 搜索中启用、保存后搜索；默认选中“全部”，使用 Tab 或结果顶部筛选切换全部/应用/文件。
 
 ```powershell
 # 替代渲染器
@@ -47,31 +47,6 @@ rustup toolchain install 1.99.1-x86_64-pc-windows-msvc --profile minimal --compo
 $veloEnvironment = Initialize-VeloRustEnvironment
 cargo build --release --locked --no-default-features --features renderer-software
 ```
-
-### Workspace 双模式预览
-
-从仓库根目录构建并运行隔离实例。备用快捷键打开短按工作台，实体前进侧键可用于短按或划向已绑定的方向。初次打开时可在 **设置 → 工作台 → 长按快捷盘** 分配方向。
-
-```powershell
-./scripts/verify-rust.ps1 -SmokeTest
-./target/artifacts/software/velo-slint.exe --background --instance-id=workspace-v03 --data-dir=.dev-data/workspace-v03 --hotkey=Ctrl+Alt+K --workspace-preview=dual --workspace-xbutton=xbutton2
-```
-
-自动专项使用独立配置和合成侧键。按需将渲染器改为 `femtovg`，并为每轮指定新的输出目录。
-
-```powershell
-pwsh -NoProfile -STA -File ./scripts/test-workspace-preview.ps1 -Executable target/artifacts/software/velo-slint.exe -OutputDirectory target/workspace-v03-software -Mode dual -SideButton xbutton1 -Theme light -MeasureResources
-```
-
-调试工作台应用身份、触发与派发可附带 `--measurement-log=target/workspace-v03.log`。日志记录模式、方向和结果类别。 [实施说明](plans/velo-workspace-v0.3/implementation.md)
-
-备用键冲突时可为隔离预览指定 `--workspace-hotkey=Ctrl+Alt+W`。用 `-Mode legacy` 验证旧配置经普通入口启动、首次保存、原文备份和禁用。`-Mode disabled` 验证默认关闭及两侧键透传。`-MeasureResources` 记录资源读数，双模式可附加 `-SideSamples 8` 采集延迟。`-Monitor` 按系统枚举顺序选屏，编号从 0 开始。两块显示器都启用时，可附加 `-CrossMonitors` 验证窗口跨屏复用和 DPI。
-
-实体侧键复验时逐个运行渲染器。在普通应用窗口中检查短按、划向已绑定方向、回到中心和 `Esc` 取消。在日志中用 `workspace_side_release` 核对选择，用 `workspace_action_dispatched` 核对派发次数，用 `workspace_hidden` 核对收起原因与焦点归还。
-
-- **浏览器透传**　在独立浏览器窗口准备两条历史记录。分别保存工作台禁用、浏览器按完整路径排除两种配置，用实体侧键检查前进和后退。清除排除规则并启用工作台后，再检查浏览器进入和退出 F11 全屏时侧键的去向。
-- **驱动改键**　用鼠标驱动把当前绑定的侧键改为普通键盘按键，确认测试窗口收到按键且工作台保持隐藏。用备用热键呼出后，恢复鼠标默认映射，再确认侧键可呼出。
-- **活动手势中拔插**　在副屏按住侧键并划至方向卡片高亮，在 8 秒长按上限内拔掉副屏。核对工作台在松开前以 `display_changed` 收起且派发次数为零。保持同一实例运行，在主屏分别用备用热键和侧键呼出。接回后在两屏复验定位和焦点归还。
 
 ## 清理磁盘空间
 

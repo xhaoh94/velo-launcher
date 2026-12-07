@@ -100,7 +100,7 @@ function Get-DataEvidence {
         }
     }
     $files = [ordered]@{}
-    foreach ($name in @('config.json', 'index.json', 'history.json', 'application-library.json', 'launch-groups.json')) {
+    foreach ($name in @('config.json', 'index.json', 'history.json', 'application-library.json')) {
         $files[$name] = Get-FileIdentity (Join-Path $DataDirectory $name)
     }
     $config = $null

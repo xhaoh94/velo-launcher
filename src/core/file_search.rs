@@ -44,6 +44,48 @@ impl FileHit {
     }
 }
 
+/// Orders a bounded candidate set by how directly each result matches the
+/// query. Everything itself only offers name/path/date sorting, so the ladder
+/// below restores the expected exact > prefix > suffix > contains order while
+/// preserving Everything's order for equally scored rows.
+pub fn rank_hits(query: &str, hits: &mut [FileHit]) {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return;
+    }
+    hits.sort_by_key(|hit| std::cmp::Reverse(score(hit, &query)));
+}
+
+fn score(hit: &FileHit, query: &str) -> i64 {
+    let name = hit.name().to_lowercase();
+    if name == query {
+        return 1_000_000;
+    }
+    let chars = name.chars().count() as i64;
+    if !query.contains('.')
+        && name
+            .rsplit_once('.')
+            .map_or(name.as_str(), |(stem, _)| stem)
+            == query
+    {
+        return 950_000 - chars;
+    }
+    if name.starts_with(query) {
+        return 900_000 - chars;
+    }
+    if name.ends_with(query) {
+        return 850_000 - chars;
+    }
+    if let Some(position) = name.find(query) {
+        return 700_000 - position as i64 * 1_000 - chars;
+    }
+    let path = hit.path.to_lowercase();
+    if let Some(position) = path.find(query) {
+        return 100_000 - position as i64 - chars;
+    }
+    0
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Status {
     #[default]
@@ -99,6 +141,50 @@ mod tests {
         };
         assert_eq!(folder.extension(), "文件夹");
         assert!(Status::Timeout.message(false).contains("没有响应"));
+    }
+
+    #[test]
+    fn exact_prefix_suffix_and_contains_hits_rank_in_that_order() {
+        let mut hits = vec![
+            FileHit {
+                path: "C:/work/call_function_019da_UIMgr.cs".into(),
+                is_folder: false,
+            },
+            FileHit {
+                path: "C:/work/FIRST_UIMgr.cs".into(),
+                is_folder: false,
+            },
+            FileHit {
+                path: "C:/work/UIMgr.cs.meta".into(),
+                is_folder: false,
+            },
+            FileHit {
+                path: "C:/work/UIMgr.cs".into(),
+                is_folder: false,
+            },
+        ];
+        rank_hits("uimgr.cs", &mut hits);
+        assert_eq!(hits[0].name(), "UIMgr.cs");
+        assert_eq!(hits[1].name(), "UIMgr.cs.meta");
+        assert_eq!(hits[2].name(), "FIRST_UIMgr.cs");
+        assert_eq!(hits[3].name(), "call_function_019da_UIMgr.cs");
+    }
+
+    #[test]
+    fn extensionless_exact_stem_outranks_prefix_and_contains() {
+        let mut hits = vec![
+            FileHit {
+                path: "C:/work/UIMgrBlur.cs".into(),
+                is_folder: false,
+            },
+            FileHit {
+                path: "C:/work/UIMgr.cs".into(),
+                is_folder: false,
+            },
+        ];
+        rank_hits("uimgr", &mut hits);
+        assert_eq!(hits[0].name(), "UIMgr.cs");
+        assert_eq!(hits[1].name(), "UIMgrBlur.cs");
     }
 
     #[test]

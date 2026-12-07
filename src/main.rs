@@ -13,7 +13,6 @@ use std::time::Duration;
 use std::time::Instant;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use slint::winit_030::winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use slint::winit_030::winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
@@ -26,7 +25,6 @@ mod confirmations;
 mod everything_probe;
 mod file_search_ui;
 mod fixtures;
-mod group_editor;
 mod import_preview;
 mod input;
 mod interaction_probe;
@@ -36,8 +34,6 @@ mod navigation;
 mod pages_probe;
 use velo_slint::platform::{self, windows::window::NativeWindow};
 mod ui;
-mod workspace_preview;
-use velo_slint::platform::windows::workspace_input::Button as WorkspaceButton;
 
 const RENDERER: &str = if cfg!(feature = "renderer-femtovg") {
     "femtovg"
@@ -73,11 +69,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut pages_restart_test = false;
     let mut everything_smoke_test = false;
     let mut background = false;
-    let mut hotkey = platform::windows::hotkey::Key::parse("Alt+Space")?;
+    let mut hotkey = platform::windows::hotkey::Key::parse("Ctrl+Space")?;
     let mut hotkey_override = false;
-    let mut workspace_preview = false;
-    let mut workspace_hotkey = None;
-    let mut workspace_xbutton = None;
     let mut allow_hotkey_fullscreen = false;
     let mut instance_id = None;
     let mut data_dir = None;
@@ -105,7 +98,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 pages_restart_test = true;
             }
             "--background" => background = true,
-            "--workspace-preview=dual" => workspace_preview = true,
             "--allow-hotkey-fullscreen" => allow_hotkey_fullscreen = true,
             "--version" => {
                 println!(
@@ -122,7 +114,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             "--help" | "-h" => {
                 println!(
-                    "velo-slint [--background] [--hotkey=Alt+Space] [--allow-hotkey-fullscreen] [--instance-id=ID --data-dir=PATH] [--workspace-preview=dual [--workspace-hotkey=Ctrl+Alt+Space] [--workspace-xbutton=xbutton1|xbutton2]] [--diagnostics] [--isolated|--fixtures] [--smoke-test|--input-smoke-test|--business-smoke-test|--everything-smoke-test] [--theme=light|dark] [--reduce-motion] [--empty-pinned] [--query=TEXT] [--measurement-log=PATH [--measurement-stdio] [--measurement-business]] [--version]"
+                    "velo-slint [--background] [--hotkey=Ctrl+Space] [--allow-hotkey-fullscreen] [--instance-id=ID --data-dir=PATH] [--diagnostics] [--isolated|--fixtures] [--smoke-test|--input-smoke-test|--business-smoke-test|--everything-smoke-test] [--theme=light|dark] [--reduce-motion] [--empty-pinned] [--query=TEXT] [--measurement-log=PATH [--measurement-stdio] [--measurement-business]] [--version]"
                 );
                 return Ok(());
             }
@@ -134,15 +126,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 } else if let Some(text) = argument.strip_prefix("--hotkey=") {
                     hotkey = platform::windows::hotkey::Key::parse(text)?;
                     hotkey_override = true;
-                } else if argument.starts_with("--workspace-preview=") {
-                    return Err("--workspace-preview accepts only dual".into());
-                } else if let Some(text) = argument.strip_prefix("--workspace-hotkey=") {
-                    workspace_hotkey = Some(platform::windows::hotkey::Key::parse(text)?);
-                } else if let Some(text) = argument.strip_prefix("--workspace-xbutton=") {
-                    workspace_xbutton = Some(
-                        WorkspaceButton::parse(text)
-                            .ok_or("--workspace-xbutton accepts xbutton1 or xbutton2")?,
-                    );
                 } else if let Some(id) = argument.strip_prefix("--instance-id=") {
                     instance_id = Some(id.to_owned());
                 } else if let Some(path) = argument.strip_prefix("--data-dir=") {
@@ -165,15 +148,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     isolated |= smoke_test || (measurement_stdio && !measurement_business);
     fixture_mode |= isolated;
-    if workspace_preview && (instance_id.is_none() || data_dir.is_none() || fixture_mode) {
-        return Err("--workspace-preview requires a separate instance ID and data directory with the normal launcher lifecycle".into());
-    }
-    if workspace_hotkey.is_some() && !workspace_preview {
-        return Err("--workspace-hotkey requires --workspace-preview=dual".into());
-    }
-    if workspace_xbutton.is_some() && !workspace_preview {
-        return Err("--workspace-xbutton requires --workspace-preview=dual".into());
-    }
     if (business_smoke_test || pages_smoke_test)
         && (instance_id.is_none()
             || data_dir.is_none()
@@ -231,14 +205,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .with_visible(false)
                 .with_resizable(false)
                 .with_transparent(false);
-            if workspace_preview::creating_window() {
-                return attributes
-                    .with_active(false)
-                    .with_class_name("VeloSlintWorkspaceWindow")
-                    .with_skip_taskbar(true)
-                    .with_decorations(false)
-                    .with_corner_preference(CornerPreference::DoNotRound);
-            }
             attributes
                 .with_class_name("VeloSlintLauncherWindow")
                 .with_skip_taskbar(!isolated)
@@ -313,18 +279,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             measurement.clone(),
         )?)
     };
-    let workspace = business.as_ref().map(|business| {
-        workspace_preview::Controller::connect(
-            &app,
-            Rc::downgrade(business),
-            workspace_preview.then_some(workspace_preview::Preview {
-                key: workspace_hotkey.unwrap_or(workspace_preview::DEFAULT_HOTKEY),
-                button: workspace_xbutton,
-            }),
-            measurement.clone(),
-            diagnostics,
-        )
-    });
     app.set_input_text(initial_query.clone().into());
     app.invoke_input_edited(initial_query.into());
 
@@ -350,11 +304,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let event_probe = probe.clone();
     let weak_app = app.as_weak();
     let mut composition = input::Composition::default();
-    let mut modifiers = ModifiersState::empty();
     let event_measurement = measurement.clone();
     let event_lifecycle = lifecycle.clone();
     let event_imports = imports.clone();
-    let event_workspace = workspace.as_ref().map(Rc::downgrade);
     app.window().on_winit_window_event(move |_, event| {
         if let Some(app) = weak_app.upgrade() {
             prepare_native_window(&app, &event_probe, &event_measurement);
@@ -393,31 +345,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 measurement::event(&event_measurement, "native_key_down", "");
-                if let Some(app) = weak_app.upgrade()
-                    && let Some(workspace) =
-                        event_workspace.as_ref().and_then(std::rc::Weak::upgrade)
-                    && workspace.record_action_key(&app, event, modifiers)
-                {
-                    return EventResult::PreventDefault;
-                }
                 if event_lifecycle
                     .as_ref()
                     .is_some_and(|controller| controller.record_key(event))
                 {
                     return EventResult::PreventDefault;
                 }
-                if modifiers == ModifiersState::CONTROL
-                    && event.physical_key == PhysicalKey::Code(KeyCode::KeyS)
-                    && let Some(app) = weak_app.upgrade()
-                    && app.invoke_workspace_save_shortcut(event.repeat)
-                {
-                    return EventResult::PreventDefault;
-                }
             }
             WindowEvent::ModifiersChanged(state) => {
-                modifiers = state.state();
                 if let Some(controller) = &event_lifecycle {
-                    controller.modifiers(modifiers);
+                    controller.modifiers(state.state());
                 }
             }
             WindowEvent::HoveredFile(_) => {
@@ -437,22 +374,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 event_imports.add_paths(vec![path.clone()], "ole_drop");
             }
             WindowEvent::Focused(focused) => {
-                if !focused {
-                    modifiers = ModifiersState::empty();
-                }
                 measurement::event(
                     &event_measurement,
                     "native_focus",
                     &format!("focused={focused}"),
                 );
                 if let Some(app) = weak_app.upgrade() {
-                    if !focused
-                        && app.get_workspace_recording()
-                        && let Some(workspace) =
-                            event_workspace.as_ref().and_then(std::rc::Weak::upgrade)
-                    {
-                        workspace.stop_action_recording(&app);
-                    }
                     app.set_native_focused(*focused);
                     if let Some(controller) = &event_lifecycle {
                         controller.focused(*focused);
@@ -620,7 +547,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let everything_probe = everything_smoke_test
         .then(|| everything_probe::Controller::start(&app, &identity.data_dir));
     slint::run_event_loop_until_quit()?;
-    drop(workspace);
     app.set_presented(false);
     app.hide()?;
     if let Some(controller) = &business {

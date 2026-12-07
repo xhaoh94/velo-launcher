@@ -25,7 +25,14 @@ pub const BACK: i32 = 3;
 pub const MENU: i32 = 4;
 pub const BROWSE_EXECUTABLE: i32 = 5;
 pub const BROWSE_FOLDER: i32 = 9;
-pub const BROWSE_BATCH: i32 = 10;
+pub const APP_OPEN: i32 = 1;
+pub const APP_OPEN_DIRECTORY: i32 = 2;
+pub const APP_ADMIN: i32 = 3;
+pub const APP_PIN: i32 = 4;
+pub const APP_HIDE: i32 = 5;
+pub const FILE_OPEN: i32 = 1;
+pub const FILE_LOCATE: i32 = 2;
+pub const FILE_COPY_PATH: i32 = 3;
 pub const FILE_PIN_FOLDER: i32 = 4;
 pub const FILE_UNPIN_FOLDER: i32 = 5;
 
@@ -99,7 +106,7 @@ pub fn run(owner: isize, request: i32) -> Completion {
         let initialized = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) >= 0;
         let owner = owner as HWND;
         let result = match request {
-            BROWSE | BROWSE_EXECUTABLE | BROWSE_BATCH => browse(owner, request),
+            BROWSE | BROWSE_EXECUTABLE => browse(owner, request),
             MENU => menu(owner),
             _ => Completion::default(),
         };
@@ -113,13 +120,11 @@ pub fn run(owner: isize, request: i32) -> Completion {
 unsafe fn browse(owner: HWND, request: i32) -> Completion {
     let mut buffer = vec![0u16; 65536];
     let title = wide(match request {
-        BROWSE_EXECUTABLE => "Velo · 选择实际运行的主程序",
-        BROWSE_BATCH => "Velo · 选择本地批处理脚本",
+        BROWSE_EXECUTABLE => "Velo · 选择 Everything 程序",
         _ => "Velo · 选择应用文件",
     });
     let filter = wide(match request {
         BROWSE_EXECUTABLE => "应用程序 (*.exe)\0*.exe\0",
-        BROWSE_BATCH => "批处理脚本 (*.bat;*.cmd)\0*.bat;*.cmd\0",
         _ => "应用与快捷方式 (*.exe;*.lnk;*.url)\0*.exe;*.lnk;*.url\0所有文件 (*.*)\0*.*\0",
     });
     let mut options = OPENFILENAMEW {
@@ -266,7 +271,7 @@ unsafe fn menu(owner: HWND) -> Completion {
 
 /// Only an existing catalog item can reach this worker. Return a command; no
 /// menu selection performs disk writes or launches before the UI accepts it.
-pub fn application_menu(owner: isize, item: &AppItem) -> i32 {
+pub fn application_menu(owner: isize, item: &AppItem, hidden: bool) -> i32 {
     let owner = owner as HWND;
     // SAFETY: UI retains owner and suppresses hide/quit for this interaction.
     // All Win32 objects are created/destroyed on this temporary worker thread.
@@ -309,9 +314,9 @@ pub fn application_menu(owner: isize, item: &AppItem) -> i32 {
         AppendMenuW(menu, MF_STRING | MF_DISABLED, 99, wide(&item.name).as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         for (id, label, enabled) in [
-            (1, "打开", true),
+            (APP_OPEN, "打开", true),
             (
-                2,
+                APP_OPEN_DIRECTORY,
                 if crate::core::indexer::extension(&item.path, "url") {
                     "打开快捷方式所在目录"
                 } else {
@@ -319,9 +324,9 @@ pub fn application_menu(owner: isize, item: &AppItem) -> i32 {
                 },
                 directory,
             ),
-            (3, "使用管理员权限打开", admin),
+            (APP_ADMIN, "使用管理员权限打开", admin),
             (
-                4,
+                APP_PIN,
                 if item.pinned {
                     "取消置顶"
                 } else {
@@ -330,14 +335,23 @@ pub fn application_menu(owner: isize, item: &AppItem) -> i32 {
                 true,
             ),
         ] {
-            if (item.is_folder() || item.is_launch_group()) && matches!(id, 2 | 3) {
+            if item.is_folder() && matches!(id, APP_OPEN_DIRECTORY | APP_ADMIN) {
                 continue;
             }
             AppendMenuW(
                 menu,
                 MF_STRING | if enabled { 0 } else { MF_GRAYED },
-                id,
+                id as usize,
                 wide(label).as_ptr(),
+            );
+        }
+        if item.source != "System" {
+            AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                APP_HIDE as usize,
+                wide(if hidden { "取消隐藏" } else { "隐藏" }).as_ptr(),
             );
         }
         let mut point = POINT::default();
@@ -359,6 +373,22 @@ pub fn application_menu(owner: isize, item: &AppItem) -> i32 {
         DestroyWindow(host);
         selected
     }
+}
+
+fn file_menu_entries(folder_pinned: Option<bool>) -> Vec<(i32, &'static str)> {
+    let mut entries = vec![
+        (FILE_OPEN, "打开"),
+        (FILE_LOCATE, "在资源管理器中定位"),
+        (FILE_COPY_PATH, "复制完整路径"),
+    ];
+    if let Some(pinned) = folder_pinned {
+        entries.push(if pinned {
+            (FILE_UNPIN_FOLDER, "取消固定文件夹")
+        } else {
+            (FILE_PIN_FOLDER, "固定文件夹到首页")
+        });
+    }
+    entries
 }
 
 pub fn file_menu(owner: isize, path: &str, folder_pinned: Option<bool>) -> i32 {
@@ -396,15 +426,7 @@ pub fn file_menu(owner: isize, path: &str, folder_pinned: Option<bool>) -> i32 {
             .to_string_lossy();
         AppendMenuW(menu, MF_STRING | MF_DISABLED, 99, wide(&title).as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        AppendMenuW(menu, MF_STRING, 1, wide("打开").as_ptr());
-        AppendMenuW(menu, MF_STRING, 2, wide("在资源管理器中显示").as_ptr());
-        AppendMenuW(menu, MF_STRING, 3, wide("复制完整路径").as_ptr());
-        if let Some(pinned) = folder_pinned {
-            let (action, label) = if pinned {
-                (FILE_UNPIN_FOLDER, "取消固定文件夹")
-            } else {
-                (FILE_PIN_FOLDER, "固定文件夹到首页")
-            };
+        for (action, label) in file_menu_entries(folder_pinned) {
             AppendMenuW(menu, MF_STRING, action as usize, wide(label).as_ptr());
         }
         let mut point = POINT::default();
@@ -424,7 +446,7 @@ pub fn file_menu(owner: isize, path: &str, folder_pinned: Option<bool>) -> i32 {
         }
         DestroyMenu(menu);
         DestroyWindow(host);
-        if selected == 3 && !copy_text(owner, path) {
+        if selected as i32 == FILE_COPY_PATH && !copy_text(owner, path) {
             return -1;
         }
         selected as i32
@@ -475,6 +497,23 @@ unsafe fn copy_text(owner: HWND, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_menu_exposes_open_locate_copy_and_folder_pin_actions() {
+        let file = file_menu_entries(None);
+        assert_eq!(file[0], (FILE_OPEN, "打开"));
+        assert_eq!(file[1], (FILE_LOCATE, "在资源管理器中定位"));
+        assert_eq!(file[2], (FILE_COPY_PATH, "复制完整路径"));
+        assert_eq!(file.len(), 3);
+        assert_eq!(
+            file_menu_entries(Some(false))[3],
+            (FILE_PIN_FOLDER, "固定文件夹到首页")
+        );
+        assert_eq!(
+            file_menu_entries(Some(true))[3],
+            (FILE_UNPIN_FOLDER, "取消固定文件夹")
+        );
+    }
 
     #[test]
     fn picker_keeps_unicode_spaces_and_shortcut_names_for_multi_and_single_selection() {

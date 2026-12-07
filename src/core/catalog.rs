@@ -3,7 +3,7 @@
 
 use super::config::Config;
 use super::data::{ApplicationLibrary, History};
-use super::launch_groups::Collection;
+use super::indexer;
 use super::model::AppItem;
 use super::normalize::normalize;
 use super::search::{Index, SearchResult};
@@ -22,8 +22,8 @@ pub struct Home {
 pub struct Catalog {
     index: Index,
     tool_index: Index,
-    group_index: Index,
     items: BTreeMap<String, Arc<AppItem>>,
+    console: BTreeSet<String>,
     application_count: usize,
     tools: Vec<Arc<AppItem>>,
     pinned: Vec<Arc<AppItem>>,
@@ -33,15 +33,6 @@ impl Catalog {
     /// Build on a bounded background worker before publishing the snapshot.
     /// Input must already have the scanner's deduplication/filtering applied.
     pub fn new(visible: &[AppItem], library: &ApplicationLibrary, tools: &[AppItem]) -> Self {
-        Self::with_groups(visible, library, tools, &Collection::default())
-    }
-
-    pub(super) fn with_groups(
-        visible: &[AppItem],
-        library: &ApplicationLibrary,
-        tools: &[AppItem],
-        groups: &Collection,
-    ) -> Self {
         let mut visible = visible.to_vec();
         for item in library.applications.iter().flatten() {
             visible.retain(|current| current.id != item.id);
@@ -76,13 +67,7 @@ impl Catalog {
                 Arc::new(item)
             })
             .collect();
-        let group_index = Index::new(
-            groups
-                .groups
-                .iter()
-                .map(|group| Arc::new(group.catalog_item(groups.is_pinned(&group.id)))),
-        );
-        let mut pinned: Vec<_> = library
+        let pinned: Vec<_> = library
             .pinned
             .iter()
             .flatten()
@@ -94,17 +79,17 @@ impl Catalog {
                 })
             })
             .collect();
-        pinned.extend(
-            groups
-                .pinned_ids()
-                .filter_map(|id| group_index.items().find(|item| item.id == id).cloned()),
-        );
+        let console = items
+            .values()
+            .filter(|item| indexer::is_console_application(item))
+            .map(|item| item.id.clone())
+            .collect();
         Self {
             index: Index::new(items.values().cloned()),
             tool_index: Index::new(tools.iter().cloned()),
-            group_index,
             application_count: items.values().filter(|item| !item.is_folder()).count(),
             items,
+            console,
             tools,
             pinned,
         }
@@ -121,11 +106,23 @@ impl Catalog {
         self.items
             .get(id)
             .or_else(|| self.tools.iter().find(|item| item.id == id))
-            .or_else(|| self.group_index.items().find(|item| item.id == id))
     }
 
     pub fn applications(&self) -> impl Iterator<Item = &Arc<AppItem>> {
         self.items.values().filter(|item| !item.is_folder())
+    }
+
+    /// Non-folder, GUI-subsystem applications. Console tools remain fully
+    /// searchable and pinnable but are omitted from the home all-apps grid.
+    pub fn gui_applications(&self) -> impl Iterator<Item = &Arc<AppItem>> {
+        self.items.values().filter(|item| {
+            !item.is_folder()
+                && !self.console.contains(&item.id)
+                && !matches!(
+                    item.source.as_str(),
+                    "Program Files" | "Program Files (x86)"
+                )
+        })
     }
 
     pub fn search(
@@ -135,39 +132,15 @@ impl Catalog {
         history: &History,
         now: DateTime<Utc>,
     ) -> Result<Vec<SearchResult>> {
-        self.search_matching(query, config, history, now, |_| true)
-    }
-
-    pub fn search_applications(
-        &self,
-        query: &str,
-        config: &Config,
-        history: &History,
-        now: DateTime<Utc>,
-    ) -> Result<Vec<SearchResult>> {
-        self.search_matching(query, config, history, now, |item| {
-            !item.is_folder() && !item.is_launch_group()
-        })
-    }
-
-    fn search_matching(
-        &self,
-        query: &str,
-        config: &Config,
-        history: &History,
-        now: DateTime<Utc>,
-        include: impl Fn(&AppItem) -> bool,
-    ) -> Result<Vec<SearchResult>> {
         let query = normalize(query);
         let weights = history.scores(&query, now)?;
         let limit = usize::try_from(config.max_results).unwrap_or(0);
-        let mut results = self.index.query_matching(
+        let mut results = self.index.query(
             &query,
             limit,
             config.search.fuzzy,
             &weights,
             config.search.history_weight,
-            &include,
         );
         if !query.is_empty() {
             results.extend(self.tool_index.query(
@@ -177,28 +150,7 @@ impl Catalog {
                 &weights,
                 config.search.history_weight,
             ));
-            results.extend(self.group_index.query_matching(
-                &query,
-                limit,
-                config.search.fuzzy,
-                &weights,
-                config.search.history_weight,
-                include,
-            ));
-            // Preserve the app/tool order on score ties and prefer an app
-            // when its exact name also belongs to a group.
-            results.sort_by(|a, b| {
-                let a_group = a.item.is_launch_group();
-                let b_group = b.item.is_launch_group();
-                if a_group != b_group
-                    && normalize(&a.item.name) == query
-                    && normalize(&b.item.name) == query
-                {
-                    a_group.cmp(&b_group)
-                } else {
-                    b.score.total_cmp(&a.score)
-                }
-            });
+            results.sort_by(|a, b| b.score.total_cmp(&a.score));
             results.truncate(limit);
         }
         for result in &mut results {
@@ -241,17 +193,6 @@ impl Catalog {
             .into_iter()
             .map(|result| result.item)
             .collect::<Vec<_>>();
-        frequent.extend(
-            self.group_index
-                .items()
-                .filter(|item| {
-                    history
-                        .0
-                        .get(&item.id)
-                        .is_some_and(|entry| entry.launch_count > 0)
-                })
-                .cloned(),
-        );
         // Personal history precedes cold-start priority, independently of the
         // search history setting; stable ties retain the search baseline order.
         frequent.retain(|item| !ids.contains(item.id.as_str()));
@@ -280,7 +221,6 @@ impl Catalog {
         if pinned && !library.has_pin(id) {
             let item = self
                 .item(id)
-                .filter(|item| !item.is_launch_group())
                 .ok_or_else(|| DataError::new("pin application", "item no longer available"))?;
             return library.with_new_pin(item);
         }
@@ -303,5 +243,46 @@ impl Store<ApplicationLibrary> {
         pinned: bool,
     ) -> Result<Arc<ApplicationLibrary>> {
         self.update(|library| Catalog::new(visible, library, tools).with_pin(library, id, pinned))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_apps_exclude_console_targets_but_keep_gui_executables() {
+        let Some(windows) = std::env::var_os("WINDIR").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let command = windows.join("System32").join("cmd.exe");
+        let notepad = windows.join("System32").join("notepad.exe");
+        if !command.is_file() || !notepad.is_file() {
+            return;
+        }
+        let app = |id: &str, path: &std::path::Path, source: &str| AppItem {
+            id: id.into(),
+            name: id.into(),
+            path: path.to_string_lossy().into_owned(),
+            exec_path: path.to_string_lossy().into_owned(),
+            source: source.into(),
+            ..AppItem::default()
+        };
+        let catalog = Catalog::new(
+            &[
+                app("command", &command, "Desktop"),
+                app("notepad", &notepad, "Desktop"),
+                app("bundled", &notepad, "Program Files"),
+            ],
+            &ApplicationLibrary::empty(),
+            &[],
+        );
+        let ids: Vec<_> = catalog
+            .gui_applications()
+            .map(|item| item.id.as_str())
+            .collect();
+        assert!(ids.contains(&"notepad"));
+        assert!(!ids.contains(&"command"));
+        assert!(!ids.contains(&"bundled"));
     }
 }

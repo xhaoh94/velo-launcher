@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::thread::JoinHandle;
@@ -14,26 +14,18 @@ use chrono::{DateTime, Utc};
 use super::catalog::Catalog;
 use super::config::Config;
 use super::data::{ApplicationLibrary, DataStore, History, IndexCache, IndexLoad, MAX_HOME_PINS};
-use super::group_run::Report;
 use super::icons::{self, Pixels};
 use super::indexer::{self, Generation, Ticket};
 use super::launch::Action;
-use super::launch_groups::{self, Collection, DraftTicket, Group};
 use super::model::AppItem;
 use super::storage;
 use super::system_tools::{Prompt as SystemPrompt, needs_confirmation};
-use super::workspace::{
-    actions as workspace_action,
-    config::{KEY as WORKSPACE_KEY, WorkspaceConfig},
-};
 use super::{DataError, JsonDocument, Result, library, update};
 use crate::platform::windows::{
     everything::{self, Worker as FileSearchWorker},
-    group_launch, hotkey, http, icons as native_icons,
+    hotkey, http, icons as native_icons,
     instance::Identity,
     launch, preferences, shell, system_tools, updater,
-    workspace::Foreground,
-    workspace_actions,
 };
 
 pub fn now() -> DateTime<Utc> {
@@ -46,9 +38,6 @@ pub struct Snapshot {
     pub history: Arc<History>,
     pub cache: Arc<IndexCache>,
     pub library: Arc<ApplicationLibrary>,
-    pub groups: Arc<Collection>,
-    pub groups_available: bool,
-    pub enabled_workspace: Option<Arc<WorkspaceConfig>>,
 }
 
 pub struct LoadedIcon {
@@ -75,11 +64,6 @@ impl IconTarget {
 }
 
 pub enum Event {
-    GroupDetection {
-        ticket: DraftTicket,
-        result: Result<String>,
-    },
-    GroupRun(Box<Report>),
     Snapshot(Arc<Snapshot>),
     Status {
         scanning: bool,
@@ -115,15 +99,6 @@ pub enum Event {
         kind: &'static str,
         success: bool,
     },
-    WorkspaceFinished {
-        action: workspace_action::WorkspaceAction,
-        result: std::result::Result<workspace_action::Success, workspace_action::Failure>,
-    },
-    WorkspaceUserActionFinished {
-        kind: &'static str,
-        ticket: i32,
-        result: std::result::Result<workspace_action::Success, workspace_action::Failure>,
-    },
 }
 
 #[derive(Clone, Default)]
@@ -142,11 +117,9 @@ pub enum InstallProgress {
     PreparingInstaller,
 }
 pub enum Manage {
-    SaveGroup(Group),
-    DeleteGroup(String),
-    Save(Config),
-    SaveWorkspace(Box<WorkspaceConfig>),
+    Save(Box<Config>),
     Pin(String, bool),
+    Hide(String, bool),
     SetFolderPinned(PathBuf, bool),
     Import(Vec<PathBuf>),
     Delete(String),
@@ -154,16 +127,7 @@ pub enum Manage {
     OpenBackups(isize),
 }
 enum Work {
-    GroupDetection(DraftTicket, PathBuf),
-    Group {
-        id: String,
-        only: Vec<String>,
-        force: Option<String>,
-        owner: isize,
-        run_id: u64,
-    },
     Launch(LaunchRequest, bool),
-    Workspace(WorkspaceRequest),
     FileOpen {
         path: String,
         generation: u64,
@@ -193,10 +157,6 @@ struct IconMailbox {
 }
 
 struct Shared {
-    groups: OnceLock<storage::Store<Collection>>,
-    group_run_id: AtomicU64,
-    group_cancelled: AtomicBool,
-    pending_groups: group_launch::Pending,
     directory: PathBuf,
     store: OnceLock<Arc<DataStore>>,
     snapshot: RwLock<Option<Arc<Snapshot>>>,
@@ -287,25 +247,15 @@ impl Shared {
             cache.apps.as_deref().unwrap_or_default(),
             config.filter_noise,
         );
-        let groups = self
-            .groups
-            .get()
-            .map(|store| store.snapshot())
-            .transpose()?
-            .unwrap_or_else(|| Arc::new(Collection::default()));
         let snapshot = Arc::new(Snapshot {
-            groups_available: self.groups.get().is_some(),
-            enabled_workspace: WorkspaceConfig::read_enabled(&config).map(Arc::new),
-            catalog: Arc::new(Catalog::with_groups(
+            catalog: Arc::new(Catalog::new(
                 &items,
                 &library,
                 &self
                     .tools
                     .read()
                     .map_err(|_| DataError::new("read system tools", "poisoned lock"))?,
-                &groups,
             )),
-            groups,
             config,
             history,
             cache,
@@ -328,25 +278,6 @@ struct LaunchRequest {
     owner: isize,
 }
 
-struct WorkspaceRequest {
-    action: workspace_action::WorkspaceAction,
-    target: Option<(Foreground, workspace_actions::Application)>,
-    owner: isize,
-}
-
-pub struct WorkspaceUserRequest {
-    pub action: super::workspace::user_actions::UserAction,
-    pub target: Option<(
-        Foreground,
-        workspace_actions::Application,
-        Option<Foreground>,
-    )>,
-    pub owner: isize,
-    pub epoch: Arc<std::sync::atomic::AtomicU64>,
-    pub generation: u64,
-    pub ticket: i32,
-}
-
 pub struct Runtime {
     shared: Arc<Shared>,
     refresh: Option<SyncSender<()>>,
@@ -357,7 +288,6 @@ pub struct Runtime {
     file_search_enabled: bool,
     update_busy: Arc<AtomicBool>,
     workers: Vec<JoinHandle<()>>,
-    workspace_user_worker: Option<JoinHandle<()>>,
 }
 
 impl Runtime {
@@ -372,10 +302,6 @@ impl Runtime {
         notify: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
         let shared = Arc::new(Shared {
-            groups: OnceLock::new(),
-            group_run_id: AtomicU64::new(0),
-            group_cancelled: AtomicBool::new(false),
-            pending_groups: Mutex::new(Default::default()),
             directory: directory.into(),
             store: OnceLock::new(),
             snapshot: RwLock::new(None),
@@ -407,7 +333,6 @@ impl Runtime {
             file_search_enabled: false,
             update_busy: Arc::new(AtomicBool::new(false)),
             workers: Vec::new(),
-            workspace_user_worker: None,
         };
         let scan_state = shared.clone();
         runtime.workers.push(
@@ -459,32 +384,6 @@ impl Runtime {
                             break;
                         }
                         match request {
-                            Work::GroupDetection(ticket, path) => {
-                                let result = (|| -> Result<String> {
-                                    let path_text = path.to_string_lossy();
-                                    if !path.is_absolute()
-                                        || !indexer::extension(&path_text, "exe")
-                                        || !std::fs::metadata(&path)
-                                            .is_ok_and(|metadata| metadata.is_file())
-                                    {
-                                        return Err(DataError::new(
-                                            "check group detection",
-                                            "readable executable required",
-                                        ));
-                                    }
-                                    Ok(path_text.into_owned())
-                                })();
-                                action_state.event(Event::GroupDetection { ticket, result });
-                            }
-                            Work::Group {
-                                id,
-                                only,
-                                force,
-                                owner,
-                                run_id,
-                            } => {
-                                run_group(&action_state, &id, &only, force, owner, run_id);
-                            }
                             Work::Launch(request, interactive) => {
                                 let result = run_action(&action_state, &request, interactive);
                                 action_state.event(Event::Launched {
@@ -492,11 +391,6 @@ impl Runtime {
                                     result: result.0,
                                     history_saved: result.1,
                                 });
-                            }
-                            Work::Workspace(request) => {
-                                let action = request.action;
-                                let result = run_workspace(&action_state, request);
-                                action_state.event(Event::WorkspaceFinished { action, result });
                             }
                             Work::FileOpen {
                                 path,
@@ -528,16 +422,11 @@ impl Runtime {
                             }
                             Work::Manage(request) => {
                                 let kind = match request {
-                                    Manage::SaveGroup(_) => "group_save",
-                                    Manage::DeleteGroup(_) => "group_delete",
                                     Manage::Save(_) => "settings",
-                                    Manage::SaveWorkspace(_) => "workspace",
                                     Manage::Import(_) => "import",
                                     Manage::Delete(_) => "delete",
-                                    Manage::Pin(ref id, _) if id.starts_with("group:") => {
-                                        "group_pin"
-                                    }
                                     Manage::Pin(..) | Manage::SetFolderPinned(..) => "pin",
+                                    Manage::Hide(..) => "hide",
                                     Manage::Backup => "backup",
                                     Manage::OpenBackups(_) => "open_backups",
                                 };
@@ -665,11 +554,9 @@ impl Runtime {
                 event,
                 Event::Launched { .. }
                     | Event::Managed { .. }
-                    | Event::GroupDetection { .. }
                     | Event::FileOpened { .. }
                     | Event::FileUtility { .. }
-                    | Event::WorkspaceFinished { .. }
-            ) || matches!(event, Event::GroupRun(report) if report.done)
+            )
         }) {
             self.action_busy.store(false, Ordering::Release);
         }
@@ -729,88 +616,12 @@ impl Runtime {
         self.action_busy.store(false, Ordering::Release);
         false
     }
-    pub fn group_detection(&self, ticket: DraftTicket, path: PathBuf) -> bool {
-        self.group_work(Work::GroupDetection(ticket, path))
-    }
-    pub fn workspace(
-        &self,
-        action: workspace_action::WorkspaceAction,
-        target: Option<(Foreground, workspace_actions::Application)>,
-        owner: isize,
-    ) -> bool {
-        self.group_work(Work::Workspace(WorkspaceRequest {
-            action,
-            target,
-            owner,
-        }))
-    }
-
-    pub fn workspace_user(&mut self, request: WorkspaceUserRequest) -> bool {
-        if self.shared.stopping.load(Ordering::Acquire)
-            || self.update_busy.load(Ordering::Acquire)
-            || self
-                .workspace_user_worker
-                .as_ref()
-                .is_some_and(|worker| !worker.is_finished())
-        {
-            return false;
-        }
-        if let Some(worker) = self.workspace_user_worker.take() {
-            let _ = worker.join();
-        }
-        // A long batch or shortcut sequence cannot block the Launcher action
-        // queue. Permit one in-flight action and release the thread on completion.
-        let shared = self.shared.clone();
-        self.workspace_user_worker = std::thread::Builder::new()
-            .name("velo-workspace-action".into())
-            .spawn(move || {
-                let result = workspace_actions::execute_user(
-                    &request.action,
-                    request.target,
-                    request.owner,
-                    || {
-                        shared.stopping.load(Ordering::Acquire)
-                            || request.epoch.load(Ordering::Acquire) != request.generation
-                    },
-                );
-                shared.event(Event::WorkspaceUserActionFinished {
-                    kind: request.action.action.kind(),
-                    ticket: request.ticket,
-                    result,
-                });
-            })
-            .ok();
-        self.workspace_user_worker.is_some()
-    }
-    pub fn launch_group(
-        &self,
-        id: String,
-        only: Vec<String>,
-        force: Option<String>,
-        owner: isize,
-    ) -> bool {
-        if self.action_busy.load(Ordering::Acquire) {
-            return false;
-        }
-        self.shared.group_cancelled.store(false, Ordering::Release);
-        let run_id = self.shared.group_run_id.fetch_add(1, Ordering::Relaxed) + 1;
-        self.group_work(Work::Group {
-            id,
-            only,
-            force,
-            owner,
-            run_id,
-        })
-    }
-    pub fn cancel_group(&self) {
-        self.shared.group_cancelled.store(true, Ordering::Release);
-    }
     pub fn is_pinned(&self, id: &str) -> bool {
         self.shared
             .snapshot()
             .ok()
             .flatten()
-            .is_some_and(|snapshot| snapshot.library.has_pin(id) || snapshot.groups.is_pinned(id))
+            .is_some_and(|snapshot| snapshot.library.has_pin(id))
     }
 
     pub fn manage(&self, request: Manage) -> bool {
@@ -870,9 +681,6 @@ impl Runtime {
     }
     pub fn stop(&mut self) {
         self.shared.stopping.store(true, Ordering::Release);
-        if let Some(worker) = self.workspace_user_worker.take() {
-            let _ = worker.join();
-        }
         // Dropping the reply wakes a launch even if its prompt never reached the UI.
         if let Ok(mut pending) = self.shared.system_answer.lock() {
             pending.take();
@@ -919,23 +727,8 @@ fn manage(shared: &Shared, request: Manage) -> Result<String> {
         .snapshot()?
         .ok_or_else(|| DataError::new("commit application change", "not initialized"))?;
     let message = match request {
-        Manage::SaveGroup(group) => {
-            shared
-                .groups
-                .get()
-                .ok_or_else(|| DataError::new("save launch group", "groups unavailable"))?
-                .update(|current| current.with_group(group))?;
-            "启动组合已保存".into()
-        }
-        Manage::DeleteGroup(id) => {
-            shared
-                .groups
-                .get()
-                .ok_or_else(|| DataError::new("delete launch group", "groups unavailable"))?
-                .update(|current| current.without_group(&id))?;
-            "启动组合已删除".into()
-        }
-        Manage::Save(mut config) => {
+        Manage::Save(config) => {
+            let mut config = *config;
             config.validate()?;
             let key = hotkey::Key::parse(&config.hotkey)
                 .map_err(|e| DataError::new("validate global hotkey", e))?;
@@ -963,14 +756,7 @@ fn manage(shared: &Shared, request: Manage) -> Result<String> {
                     None
                 }
             };
-            if let Err(error) = store.config.update(|current| {
-                if let Some(value) = current.unknown.get(WORKSPACE_KEY) {
-                    config.unknown.insert(WORKSPACE_KEY.into(), value.clone());
-                } else {
-                    config.unknown.remove(WORKSPACE_KEY);
-                }
-                Ok(config)
-            }) {
+            if let Err(error) = store.config.update(|_| Ok(config)) {
                 if let Some(startup) = &mut startup {
                     startup.rollback()?;
                 }
@@ -989,43 +775,28 @@ fn manage(shared: &Shared, request: Manage) -> Result<String> {
             shared.refresh.advance();
             "设置已保存".into()
         }
-        Manage::SaveWorkspace(mut layout) => {
-            layout.validate()?;
-            workspace_actions::review_scripts(&mut layout.dual)?;
-            let committed = store.config.snapshot()?;
-            if let Some(raw) = committed.unknown.get(WORKSPACE_KEY) {
-                WorkspaceConfig::read(&committed)?;
-                if WorkspaceConfig::needs_layout_backup(raw) {
-                    store.config.backup(&shared.directory.join("backups"))?;
-                }
-            }
-            let value = super::defaults(&layout)?;
-            store.config.update(|current| {
-                let mut config = current.clone();
-                config.unknown.insert(WORKSPACE_KEY.into(), value);
-                Ok(config)
-            })?;
-            "工作台设置已保存".into()
-        }
         Manage::Pin(id, pinned) => {
             if pinned {
                 check_home_pin_limit(&snapshot, &id)?;
             }
-            if id.starts_with("group:") {
-                shared
-                    .groups
-                    .get()
-                    .ok_or_else(|| DataError::new("pin launch group", "groups unavailable"))?
-                    .update(|groups| groups.with_pin(&id, pinned))?;
-            } else {
-                store
-                    .library
-                    .update(|library| snapshot.catalog.with_pin(library, &id, pinned))?;
-            }
+            store
+                .library
+                .update(|library| snapshot.catalog.with_pin(library, &id, pinned))?;
             if pinned {
                 "已固定到首页"
             } else {
                 "已取消固定"
+            }
+            .into()
+        }
+        Manage::Hide(id, hidden) => {
+            store
+                .library
+                .update(|library| Ok(library.with_hidden(&id, hidden)))?;
+            if hidden {
+                "已从「所有应用」隐藏"
+            } else {
+                "已恢复显示"
             }
             .into()
         }
@@ -1095,11 +866,11 @@ fn manage(shared: &Shared, request: Manage) -> Result<String> {
 }
 
 fn check_home_pin_limit(snapshot: &Snapshot, id: &str) -> Result<()> {
-    if snapshot.library.has_pin(id) || snapshot.groups.is_pinned(id) {
+    if snapshot.library.has_pin(id) {
         return Ok(());
     }
     let applications = snapshot.library.pinned.as_ref().map_or(0, Vec::len);
-    if applications + snapshot.groups.pinned_ids().count() >= MAX_HOME_PINS {
+    if applications >= MAX_HOME_PINS {
         return Err(DataError::new("add home pin", "200 pin limit"));
     }
     Ok(())
@@ -1291,15 +1062,7 @@ fn initialize(shared: &Shared) -> Result<()> {
         super::migration::preserve(&shared.directory, id)?;
     }
     let store = Arc::new(DataStore::open(&shared.directory)?);
-    match launch_groups::open(&shared.directory) {
-        Ok(groups) => {
-            let _ = shared.groups.set(groups);
-        }
-        Err(error) => eprintln!(
-            "event=launch_groups_unavailable operation={}",
-            error.operation
-        ),
-    }
+    remove_retired_feature_data(&shared.directory, &store.config);
     if matches!(store.index, IndexLoad::RebuildRequired(_)) {
         let original = std::fs::read(shared.directory.join("index.json"))
             .map_err(|e| DataError::new("preserve unusable index", e))?;
@@ -1328,6 +1091,28 @@ fn initialize(shared: &Shared) -> Result<()> {
     shared.publish(cache)?;
     shared.status(true, notice);
     Ok(())
+}
+
+fn remove_retired_feature_data(directory: &Path, config: &storage::Store<Config>) {
+    let groups = directory.join("launch-groups.json");
+    if let Err(error) = std::fs::remove_file(&groups)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("event=retired_data_cleanup_failed item=launch-groups");
+    }
+    if config
+        .snapshot()
+        .is_ok_and(|current| current.unknown.contains_key("workspace"))
+        && config
+            .update(|current| {
+                let mut next = current.clone();
+                next.unknown.remove("workspace");
+                Ok(next)
+            })
+            .is_err()
+    {
+        eprintln!("event=retired_data_cleanup_failed item=workspace-config");
+    }
 }
 
 fn refresh_index(shared: &Shared) {
@@ -1443,86 +1228,6 @@ fn commit_index(
     Ok(!ticket.current() || icons::prune(&shared.directory, retained.into_iter()).is_ok())
 }
 
-fn run_group(
-    shared: &Shared,
-    id: &str,
-    only: &[String],
-    force: Option<String>,
-    owner: isize,
-    run_id: u64,
-) {
-    let snapshot = shared.snapshot().ok().flatten();
-    let group = snapshot
-        .as_ref()
-        .and_then(|snapshot| snapshot.groups.groups.iter().find(|group| group.id == id))
-        .cloned();
-    let Some(mut group) = group else {
-        shared.event(Event::GroupRun(Box::new(Report {
-            run_id,
-            group_id: id.into(),
-            name: "启动组合不可用".into(),
-            entries: Vec::new(),
-            done: true,
-            history_saved: true,
-        })));
-        return;
-    };
-    if !only.is_empty() {
-        group.members.retain(|member| only.contains(&member.app_id));
-    }
-    let items = group
-        .members
-        .iter()
-        .map(|member| {
-            snapshot.as_ref().and_then(|snapshot| {
-                snapshot
-                    .catalog
-                    .item(&member.app_id)
-                    .filter(|item| !item.is_launch_group())
-                    .map(|item| item.as_ref().clone())
-            })
-        })
-        .collect();
-    let full_run = only.is_empty() && force.is_none();
-    let mut report = group_launch::run(
-        group_launch::Request {
-            group,
-            items,
-            run_id,
-            owner,
-            force,
-        },
-        &shared.pending_groups,
-        &shared.stopping,
-        &shared.group_cancelled,
-        |report| shared.event(Event::GroupRun(Box::new(report))),
-    );
-    let history_saved = {
-        let mut ids = report.history_ids(full_run).peekable();
-        ids.peek().is_none()
-            || (|| -> Result<()> {
-                let _commit = shared
-                    .commit
-                    .lock()
-                    .map_err(|_| DataError::new("record group history", "poisoned lock"))?;
-                let store = shared
-                    .store
-                    .get()
-                    .ok_or_else(|| DataError::new("record group history", "not initialized"))?;
-                store
-                    .history
-                    .update(|current| current.record_batch(ids, "", now().fixed_offset()))?;
-                if let Some(snapshot) = shared.snapshot()? {
-                    shared.publish(snapshot.cache.clone())?;
-                }
-                Ok(())
-            })()
-            .is_ok()
-    };
-    report.history_saved = history_saved;
-    shared.event(Event::GroupRun(Box::new(report)));
-}
-
 fn run_action(
     shared: &Shared,
     request: &LaunchRequest,
@@ -1547,30 +1252,6 @@ fn run_action(
         launch::execute(&apartment, request.owner, item, request.action)
     })();
     finish_action(shared, request, result)
-}
-
-fn run_workspace(
-    shared: &Shared,
-    request: WorkspaceRequest,
-) -> std::result::Result<workspace_action::Success, workspace_action::Failure> {
-    use workspace_action::{Failure, Success};
-    if request.action.template().is_some() {
-        let (original, application) = request.target.ok_or(Failure::TargetChanged)?;
-        return workspace_actions::shortcut(request.action, original, application);
-    }
-    if let Some(id) = request.action.system_id() {
-        let snapshot = shared
-            .snapshot()
-            .ok()
-            .flatten()
-            .ok_or(Failure::Unavailable)?;
-        let item = snapshot.catalog.item(id).ok_or(Failure::Unavailable)?;
-        let apartment = shell::Apartment::new().map_err(|_| Failure::Shell)?;
-        launch::execute(&apartment, request.owner, item, Action::Launch)
-            .map_err(|_| Failure::Shell)?;
-        return Ok(Success::Opened);
-    }
-    workspace_actions::open(request.action, request.owner)
 }
 
 fn finish_action(
@@ -1658,17 +1339,12 @@ fn icon_worker(shared: &Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::group_run::State;
     use std::fs;
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
     fn shared(directory: &Path) -> Shared {
         Shared {
-            groups: OnceLock::new(),
-            group_run_id: AtomicU64::new(0),
-            group_cancelled: AtomicBool::new(false),
-            pending_groups: Mutex::new(Default::default()),
             directory: directory.into(),
             store: OnceLock::new(),
             snapshot: RwLock::new(None),
@@ -1701,181 +1377,29 @@ mod tests {
     }
 
     #[test]
-    fn broken_optional_group_file_does_not_block_the_catalogue_or_change_original_bytes() {
+    fn retired_feature_data_is_removed_without_touching_launcher_settings() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("launch-groups.json");
-        let original = br#"{"version":200,"future":"preserve"}"#;
-        fs::write(&path, original).unwrap();
-        let shared = shared(directory.path());
-        initialize(&shared).unwrap();
-        assert!(shared.snapshot().unwrap().is_some());
-        assert!(!shared.snapshot().unwrap().unwrap().groups_available);
-        assert_eq!(fs::read(path).unwrap(), original);
-        assert!(manage(&shared, Manage::DeleteGroup("group:missing".into())).is_err());
-    }
-
-    #[test]
-    fn group_pins_and_frequent_order_survive_restart_and_follow_group_identity() {
-        use super::launch_groups::{Group, Member};
-        let directory = tempfile::tempdir().unwrap();
-        let shared = shared(directory.path());
-        initialize(&shared).unwrap();
-        let apartment = shell::Apartment::new().unwrap();
-        let running = library::item(
-            &std::env::current_exe().unwrap(),
-            &mut shell::ShortcutResolver(&apartment),
-        )
-        .unwrap();
-        let missing_path = directory
-            .path()
-            .join("synthetic-missing.exe")
-            .to_string_lossy()
-            .into_owned();
-        let missing = AppItem {
-            id: super::super::model::identity(&missing_path, ""),
-            path: missing_path.clone(),
-            exec_path: missing_path,
-            name: "失效成员".into(),
-            ..AppItem::default()
+        let mut config = Config {
+            max_results: 13,
+            ..Config::default()
         };
-        shared
-            .store
-            .get()
+        config
+            .unknown
+            .insert("workspace".into(), serde_json::json!({"enabled": true}));
+        storage::write(&directory.path().join("config.json"), &config).unwrap();
+        fs::write(directory.path().join("launch-groups.json"), b"{}").unwrap();
+
+        let shared = shared(directory.path());
+        initialize(&shared).unwrap();
+
+        assert!(!directory.path().join("launch-groups.json").exists());
+        let loaded = DataStore::open(directory.path())
             .unwrap()
-            .library
-            .update(|current| {
-                let mut library = current.clone();
-                library.applications = Some(vec![running.clone(), missing.clone()]);
-                Ok(library)
-            })
+            .config
+            .snapshot()
             .unwrap();
-        let cache = shared.snapshot().unwrap().unwrap().cache.clone();
-        shared.publish(cache.clone()).unwrap();
-        let group = Group {
-            id: "group:synthetic".into(),
-            name: "开黑".into(),
-            members: vec![
-                Member::from_app(&running).unwrap(),
-                Member::from_app(&missing).unwrap(),
-            ],
-            ..Group::default()
-        };
-        manage(&shared, Manage::SaveGroup(group.clone())).unwrap();
-        let snapshot = shared.snapshot().unwrap().unwrap();
-        let results = snapshot
-            .catalog
-            .search("kh", &snapshot.config, &snapshot.history, now())
-            .unwrap();
-        let group_result = results.iter().find(|result| result.item.id == group.id);
-        assert!(group_result.is_some_and(|result| !result.item.pinned));
-        let home = snapshot.catalog.home(&snapshot.history, now()).unwrap();
-        assert!(home.frequent.iter().all(|item| item.id != group.id));
-        assert_eq!(
-            launch_groups::open(directory.path())
-                .unwrap()
-                .snapshot()
-                .unwrap()
-                .groups[0],
-            group
-        );
-        let store = shared.store.get().unwrap();
-        store
-            .history
-            .record_success(&running.id, "", now().fixed_offset())
-            .unwrap();
-        shared.publish(cache).unwrap();
-        for run_id in 1..=2 {
-            run_group(&shared, &group.id, &[], None, 0, run_id);
-            let events = shared.events.lock().unwrap();
-            let report = events
-                .1
-                .iter()
-                .find_map(|event| match event {
-                    Event::GroupRun(report) if report.done => Some(report),
-                    _ => None,
-                })
-                .unwrap();
-            assert_eq!(report.entries.len(), 2);
-            assert_eq!(report.entries[0].state, State::AlreadyRunning);
-            assert_eq!(report.entries[1].state, State::Failed);
-            assert!(report.history_saved);
-        }
-        let history = store.history.snapshot().unwrap();
-        assert_eq!(history.0[&group.id].launch_count, 2);
-        assert_eq!(history.0[&running.id].launch_count, 1);
-        assert!(!history.0.contains_key(&missing.id));
-        run_group(&shared, &group.id, &[running.id], None, 0, 3);
-        assert_eq!(store.history.snapshot().unwrap(), history);
-        let snapshot = shared.snapshot().unwrap().unwrap();
-        let home = snapshot.catalog.home(&snapshot.history, now()).unwrap();
-        assert_eq!(home.frequent[0].id, group.id);
-
-        let path = directory.path().join("launch-groups.json");
-        let original = fs::read(&path).unwrap();
-        let locked = fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(&path)
-            .unwrap();
-        assert!(manage(&shared, Manage::Pin(group.id.clone(), true)).is_err());
-        assert_eq!(fs::read(&path).unwrap(), original);
-        assert!(
-            !shared
-                .snapshot()
-                .unwrap()
-                .unwrap()
-                .groups
-                .is_pinned(&group.id)
-        );
-        drop(locked);
-        manage(&shared, Manage::Pin(group.id.clone(), true)).unwrap();
-        let renamed = Group {
-            name: "周末游戏".into(),
-            ..group
-        };
-        manage(&shared, Manage::SaveGroup(renamed.clone())).unwrap();
-        let restarted = self::shared(directory.path());
-        initialize(&restarted).unwrap();
-        let snapshot = restarted.snapshot().unwrap().unwrap();
-        let home = snapshot.catalog.home(&snapshot.history, now()).unwrap();
-        assert_eq!(home.pinned[0].name, renamed.name);
-        assert!(home.frequent.iter().all(|item| item.id != renamed.id));
-        let results = snapshot
-            .catalog
-            .search(&renamed.name, &snapshot.config, &snapshot.history, now())
-            .unwrap();
-        assert!(results[0].item.pinned);
-        assert!(
-            snapshot
-                .catalog
-                .search_applications(&renamed.name, &snapshot.config, &snapshot.history, now())
-                .unwrap()
-                .iter()
-                .all(|result| !result.item.is_launch_group())
-        );
-        assert!(!snapshot.library.has_pin(&renamed.id));
-
-        manage(&restarted, Manage::Pin(renamed.id.clone(), false)).unwrap();
-        let snapshot = restarted.snapshot().unwrap().unwrap();
-        let home = snapshot.catalog.home(&snapshot.history, now()).unwrap();
-        assert!(home.pinned.is_empty());
-        assert_eq!(home.frequent[0].id, renamed.id);
-        manage(&restarted, Manage::Pin(renamed.id.clone(), true)).unwrap();
-        manage(&restarted, Manage::DeleteGroup(renamed.id.clone())).unwrap();
-        let snapshot = restarted.snapshot().unwrap().unwrap();
-        let home = snapshot.catalog.home(&snapshot.history, now()).unwrap();
-        assert!(home.pinned.is_empty());
-        assert!(home.frequent.iter().all(|item| item.id != renamed.id));
-        assert!(!snapshot.groups.is_pinned(&renamed.id));
-        assert_eq!(
-            launch_groups::open(directory.path())
-                .unwrap()
-                .snapshot()
-                .unwrap()
-                .pinned_ids()
-                .count(),
-            0
-        );
+        assert_eq!(loaded.max_results, 13);
+        assert!(!loaded.unknown.contains_key("workspace"));
     }
 
     #[test]
@@ -2054,7 +1578,7 @@ mod tests {
         let bytes = fs::read(directory.path().join("config.json")).unwrap();
         let mut config = previous.config.as_ref().clone();
         config.hotkey = occupied.to_string();
-        assert!(manage(&shared, Manage::Save(config)).is_err());
+        assert!(manage(&shared, Manage::Save(Box::new(config))).is_err());
         assert!(other.bind(old).is_err());
         // An already-enabled old config still needs validation. Failure must
         // release the proposed hotkey and leave the last commit untouched.
@@ -2068,7 +1592,7 @@ mod tests {
             .command = "x".repeat(261);
         let mut invalid = previous.config.as_ref().clone();
         invalid.hotkey = new.to_string();
-        let error = manage(&shared, Manage::Save(invalid)).unwrap_err();
+        let error = manage(&shared, Manage::Save(Box::new(invalid))).unwrap_err();
         assert_eq!(error.operation, "validate login startup command");
         assert_eq!(
             fs::read(directory.path().join("config.json")).unwrap(),
@@ -2088,7 +1612,7 @@ mod tests {
         config.hotkey = new.to_string();
         config.launch_at_startup = true;
         config.everything.enabled = true;
-        assert!(manage(&shared, Manage::Save(config.clone())).is_err());
+        assert!(manage(&shared, Manage::Save(Box::new(config.clone()))).is_err());
         assert!(other.bind(old).is_err());
         other.bind(new).unwrap();
         other.bind(occupied).unwrap();
@@ -2117,7 +1641,7 @@ mod tests {
         drop(lock);
         assert!(previous_settings_scan.current());
         config.launch_at_startup = false;
-        manage(&shared, Manage::Save(config.clone())).unwrap();
+        manage(&shared, Manage::Save(Box::new(config.clone()))).unwrap();
         assert!(
             commit_index(
                 &shared,
@@ -2140,139 +1664,13 @@ mod tests {
         );
         let mut stale_launcher_draft = config;
         stale_launcher_draft.max_results = 11;
-        let workspace = WorkspaceConfig {
-            enabled: true,
-            ..Default::default()
-        };
-        manage(&shared, Manage::SaveWorkspace(Box::new(workspace.clone()))).unwrap();
-        manage(&shared, Manage::Save(stale_launcher_draft)).unwrap();
+        manage(&shared, Manage::Save(Box::new(stale_launcher_draft))).unwrap();
         let loaded = DataStore::open(directory.path())
             .unwrap()
             .config
             .snapshot()
             .unwrap();
         assert_eq!(loaded.max_results, 11);
-        assert_eq!(WorkspaceConfig::read(&loaded).unwrap(), workspace);
-    }
-
-    #[test]
-    fn first_dual_save_backs_up_the_radial_document_before_writing() {
-        let directory = tempfile::tempdir().unwrap();
-        let shared = shared(directory.path());
-        initialize(&shared).unwrap();
-        let store = shared.store.get().unwrap();
-        store
-            .config
-            .update(|current| {
-                let mut config = current.clone();
-                config.unknown.insert(
-                    WORKSPACE_KEY.into(),
-                    serde_json::json!({
-                        "enabled": true, "upper": {"count": 4}, "dual_enabled": false
-                    }),
-                );
-                Ok(config)
-            })
-            .unwrap();
-        let settings = directory.path().join("config.json");
-        let raw = fs::read(&settings).unwrap();
-        let backups = directory.path().join("backups");
-        fs::write(&backups, b"block the backup directory").unwrap();
-        let mut dual = WorkspaceConfig::read(&store.config.snapshot().unwrap()).unwrap();
-        assert!(manage(&shared, Manage::SaveWorkspace(Box::new(dual.clone()))).is_err());
-        assert_eq!(fs::read(&settings).unwrap(), raw);
-        fs::remove_file(&backups).unwrap();
-
-        manage(&shared, Manage::SaveWorkspace(Box::new(dual.clone()))).unwrap();
-        let loaded = DataStore::open(directory.path())
-            .unwrap()
-            .config
-            .snapshot()
-            .unwrap();
-        assert_eq!(WorkspaceConfig::read(&loaded).unwrap(), dual);
-        let backup = fs::read_dir(&backups)
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-        assert_eq!(fs::read(backup).unwrap(), raw);
-        dual.enabled = false;
-        manage(&shared, Manage::SaveWorkspace(Box::new(dual))).unwrap();
-        assert_eq!(fs::read_dir(backups).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn workspace_save_preserves_launcher_config_and_recovers_after_write_denial() {
-        let directory = tempfile::tempdir().unwrap();
-        let shared = shared(directory.path());
-        initialize(&shared).unwrap();
-        let store = shared.store.get().unwrap();
-        store
-            .config
-            .update(|current| {
-                let mut config = current.clone();
-                config.max_results = 13;
-                config.unknown.insert(
-                    "future_launcher_field".into(),
-                    serde_json::json!({"kept": true}),
-                );
-                Ok(config)
-            })
-            .unwrap();
-        let mut workspace = WorkspaceConfig {
-            enabled: true,
-            ..Default::default()
-        };
-        workspace.dual.global.columns = 4;
-        workspace.dual.global.slots[7] = Some("pictures".into());
-        workspace
-            .unknown
-            .insert("future_workspace_field".into(), serde_json::json!(14));
-        let path = directory.path().join("config.json");
-        let previous = fs::read(&path).unwrap();
-        let lock = fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(&path)
-            .unwrap();
-        assert!(manage(&shared, Manage::SaveWorkspace(Box::new(workspace.clone()))).is_err());
-        assert_eq!(fs::read(&path).unwrap(), previous);
-        assert!(
-            shared
-                .snapshot()
-                .unwrap()
-                .unwrap()
-                .enabled_workspace
-                .is_none()
-        );
-        drop(lock);
-        manage(&shared, Manage::SaveWorkspace(Box::new(workspace.clone()))).unwrap();
-        let loaded = DataStore::open(directory.path())
-            .unwrap()
-            .config
-            .snapshot()
-            .unwrap();
-        assert_eq!(loaded.max_results, 13);
-        assert_eq!(
-            loaded.unknown["future_launcher_field"],
-            serde_json::json!({"kept": true})
-        );
-        assert_eq!(WorkspaceConfig::read(&loaded).unwrap(), workspace);
-        assert_eq!(
-            shared
-                .snapshot()
-                .unwrap()
-                .unwrap()
-                .enabled_workspace
-                .as_deref(),
-            Some(&workspace),
-        );
-        let backup = store
-            .config
-            .backup(&directory.path().join("backups"))
-            .unwrap();
-        assert_eq!(fs::read(backup).unwrap(), fs::read(path).unwrap());
     }
 
     #[test]
@@ -2404,14 +1802,6 @@ mod tests {
                 .item
                 .id,
             folder_id
-        );
-        assert!(
-            snapshot
-                .catalog
-                .search_applications(name, &snapshot.config, &snapshot.history, now())
-                .unwrap()
-                .iter()
-                .all(|result| !result.item.is_folder())
         );
         assert_eq!(super::super::launch::capabilities(item), (false, false));
         let command =

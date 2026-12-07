@@ -47,7 +47,6 @@ pub fn connect(
             AppWindow::set_pinned_items as fn(&AppWindow, ModelRc<LauncherItem>),
         ),
         (Group::Frequent, AppWindow::set_frequent_items),
-        (Group::System, AppWindow::set_system_items),
     ] {
         setter(
             app,
@@ -60,6 +59,13 @@ pub fn connect(
             ),
         );
     }
+    app.set_all_items(model(
+        snapshot
+            .home
+            .iter()
+            .copied()
+            .filter(|item| item.group == Group::System),
+    ));
     let initial = snapshot.home.clone();
     app.set_item_count(fixtures::ITEMS.len() as i32);
     let section_lengths = [Group::Pinned, Group::Frequent, Group::System]
@@ -160,14 +166,14 @@ pub fn connect_commands(
         let context = Context {
             composing: app.get_native_composing() || app.get_has_preedit(),
             appearance_open: app.get_appearance_open(),
-            import_open: app.get_import_open() || app.get_groups_open(),
+            import_open: app.get_import_open(),
             native_dialog: app.get_native_dialog_active(),
             input_focused: app.get_input_has_focus(),
-            home: !app.get_file_mode() && (app.get_is_home() || app.get_grid_results()),
+            home: app.get_is_home() || (app.get_search_filter() != 2 && app.get_grid_results()),
             query_empty: app.get_input_text().is_empty(),
             space_launch: app.get_space_launch(),
             everything_enabled: app.get_everything_enabled(),
-            file_mode: app.get_file_mode(),
+            search_filter: app.get_search_filter(),
         };
         let Some(command) = input::command_with_modifiers(
             &text,
@@ -194,17 +200,17 @@ pub fn connect_commands(
                     app.invoke_file_chosen(app.get_selected_id(), locate);
                 }
             }
-            Command::SwitchFileMode => app.set_file_mode(!app.get_file_mode()),
-            Command::ReturnToApps => app.set_file_mode(false),
+            Command::NextFilter => {
+                let next = match app.get_search_filter() {
+                    0 => 1,
+                    1 => 2,
+                    _ => 0,
+                };
+                app.set_search_filter(next);
+            }
             Command::FileMenu => app.invoke_file_context_menu(app.get_selected_id()),
             Command::CloseAppearance => app.invoke_show_appearance(false),
-            Command::CloseImport => {
-                if app.get_groups_open() {
-                    app.invoke_group_close();
-                } else {
-                    app.invoke_show_import(false);
-                }
-            }
+            Command::CloseImport => app.invoke_show_import(false),
             Command::ClearQuery => app.invoke_clear_input(),
             Command::Hide => app.invoke_hide_requested(),
             Command::Consume => {}

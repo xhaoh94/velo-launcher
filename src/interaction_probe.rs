@@ -72,9 +72,9 @@ pub fn run(app: &AppWindow, confirmations: &confirmations::Controller) -> Result
         columns == 8 && app.invoke_columns_for_width(640.0) == 6,
         "launcher_grid_columns_adapt_to_work_area",
     )?;
-    let system = app.get_system_items();
-    let last_row_start = (system.row_count() - 1) / columns * columns;
-    let last_row_first = system.row_data(last_row_start).unwrap().id;
+    let all = app.get_all_items();
+    let last_row_start = (all.row_count() - 1) / columns * columns;
+    let last_row_first = all.row_data(last_row_start).unwrap().id;
     press(app, Key::UpArrow);
     check(
         app.get_selected_id() == last_row_first
@@ -84,8 +84,6 @@ pub fn run(app: &AppWindow, confirmations: &confirmations::Controller) -> Result
     )?;
     press(app, Key::DownArrow);
     check(
-        // The home heading puts the first tile at content y=124.
-        // Allow two logical pixels while checking the wrapped row is visible.
         app.get_selected_id() == first && app.get_home_scroll_y() >= -126.0,
         "home_wrap_back",
     )?;
@@ -233,9 +231,9 @@ fn check_application_pointer(app: &AppWindow) -> Result<(), String> {
     let tile_width = (width - 44.0 - (columns - 1.0) * 7.0) / columns;
     // The default fixture has one pinned row. The empty variant starts with frequent items.
     let frequent_top = if app.get_pinned_items().row_count() > 0 {
-        338.0
+        264.0
     } else {
-        203.0
+        129.0
     };
     move_pointer(app, 22.0 + tile_width * 1.5 + 7.0, frequent_top + 32.0);
     check(
@@ -247,12 +245,12 @@ fn check_application_pointer(app: &AppWindow) -> Result<(), String> {
         app.get_selected_id() == "browser",
         "keyboard_navigation_continues_from_hovered_tile",
     )?;
-    move_pointer(app, 300.0, 163.0);
+    move_pointer(app, 825.0, 163.0);
     check(
         app.get_selected_id() == "browser",
         "moving_over_home_background_keeps_selection",
     )?;
-    click(app, 300.0, 163.0);
+    click(app, 825.0, 163.0);
     check(
         app.get_selected_id().is_empty() && app.get_input_has_focus(),
         "home_background_click_clears_selection",

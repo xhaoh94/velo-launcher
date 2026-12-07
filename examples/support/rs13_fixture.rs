@@ -120,7 +120,6 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
     app.set_hotkey_current("Alt+Space".into());
     app.set_hotkey_draft("Alt+Space".into());
     app.set_item_count(8);
-    app.set_system_total_count(3);
     app.set_data_directory(r"C:\VeloFixture\data".into());
     app.set_third_party_licenses(
         Rc::new(VecModel::from(vec![
@@ -157,24 +156,28 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
         updates: false,
     });
     app.set_pinned_items(items(0..2));
-    app.set_frequent_items(items(2..5));
-    app.set_system_items(items(5..8));
+    app.set_frequent_items(items(2..8));
+    app.set_all_items(items(8..24));
     app.set_result_items(items(0..8));
     app.set_custom_items(items(0..2));
+    app.set_item_count(24);
     app.set_selected_id("visual-0".into());
     match scene {
         "home-empty-pinned" => app.set_pinned_items(ModelRc::default()),
         "home-empty-frequent" => app.set_frequent_items(ModelRc::default()),
-        "home-two-rows" | "home-bottom" => {
+        "home-two-rows" => {
             app.set_pinned_items(items(0..8));
             app.set_frequent_items(items(8..24));
-            app.set_system_items(items(24..36));
+            app.set_all_items(items(24..36));
             app.set_item_count(36);
-            app.set_system_total_count(12);
-            if scene == "home-bottom" {
-                app.set_selected_id("visual-35".into());
-                app.invoke_ensure_selection_visible(35);
-            }
+        }
+        "home-bottom" => {
+            app.set_pinned_items(items(0..8));
+            app.set_frequent_items(items(8..24));
+            app.set_all_items(items(24..36));
+            app.set_item_count(36);
+            app.set_selected_id("visual-35".into());
+            app.invoke_ensure_selection_visible(35);
         }
         "missing-icon" => {
             app.set_pinned_items(

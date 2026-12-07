@@ -22,7 +22,7 @@ text{font-family:"Segoe UI","Microsoft YaHei",sans-serif;fill:#162b45}
 <rect x="64" y="248" width="4" height="84" rx="2" fill="#2979d7"/>
 <text x="84" y="263" class="card-title" text-anchor="start">Slint interface</text>
 <text x="84" y="294" class="code" text-anchor="start">ui/</text>
-<text x="84" y="326" class="detail" text-anchor="start">Alt+Space · Type · Select</text>
+<text x="84" y="326" class="detail" text-anchor="start">Ctrl+Space · Type · Select</text>
 <rect x="456" y="228" width="288" height="124" rx="14" class="card"/>
 <rect x="456" y="248" width="4" height="84" rx="2" fill="#2979d7"/>
 <text x="476" y="263" class="card-title" text-anchor="start">Rust UI adapters</text>

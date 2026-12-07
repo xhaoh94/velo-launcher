@@ -7,8 +7,8 @@
 ## 模块
 
 - `src/main.rs`：参数、组件组装与事件循环。
-- `src/business.rs`、`src/ui.rs`、`src/file_search_ui.rs`：业务状态、Slint 模型与 Everything 文件模式。
-- `src/core/`：配置、串行原子存储、搜索、历史、索引、启动组合、文件查询和更新规则。
+- `src/business.rs`、`src/ui.rs`、`src/file_search_ui.rs`：业务状态、Slint 模型与 Everything 文件搜索。
+- `src/core/`：配置、串行原子存储、搜索、历史、索引、文件查询和更新规则。
 - `src/platform/windows/`：窗口、IME、热键、托盘、COM/Shell、Everything Query2 IPC 与生命周期资源。
 - `ui/`：页面、组件、主题、动画和资源；UI 线程不扫描、写盘或提取 Shell 图标。
 - `tests/`：数据、搜索、发现、页面契约与运行时回归；`tests/fixtures/compat/` 保留脱敏合成基线。
@@ -22,8 +22,6 @@
 `main.rs` 组装窗口、实例锁、生命周期和业务控制器。Slint 回调经界面适配层查询当前 `Arc<Snapshot>`，搜索只访问预归一化的内存索引；显示行与图标模型由界面线程更新。页面、键盘和显隐规则分别沿用 `navigation.rs`、`input.rs`、`lifecycle.rs` 的边界。
 
 `core/service.rs` 通过有界队列协调发现、启动与串行管理、图标和更新任务；各任务调用 `platform/windows/` 完成系统操作。通知合并后回到 Slint 事件循环，索引和文件搜索使用 generation 等机制拒绝过期结果。隐藏窗口会释放文件结果、暂停不必要的界面更新，完全退出时停止任务并释放原生资源。
-
-Workspace 与 Launcher 共用应用进程。布局、动作类型和手势算法在 `core/workspace/`，窗口、侧键钩子和焦点校验在 Windows 平台层，Slint 适配在 `workspace_preview`。模块默认关闭。启用后注册触发键，浮窗在首次呼出时建立并复用。双模式的方向识别由原始触发点和原生输入驱动。自定义动作最多同时执行一个，通过独立的后台线程返回结果。设置事务先预留输入注册，再原子保存和切换绑定。 [Workspace v0.3 实施步骤](plans/velo-workspace-v0.3/implementation.md)
 
 配置与数据先写同目录临时文件、flush，再通过 Windows 原子替换提交；新状态只在成功后发布。有效旧文件读取后不重写，未知字段继续保留，损坏或未来版本数据保留原件并报告问题。来源许可与兼容语义不通过删减代码来规避。
 

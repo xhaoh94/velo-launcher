@@ -30,8 +30,7 @@ pub enum Command {
     Navigate(Direction),
     Choose,
     OpenFile(bool),
-    SwitchFileMode,
-    ReturnToApps,
+    NextFilter,
     FileMenu,
     CloseAppearance,
     CloseImport,
@@ -50,7 +49,7 @@ pub struct Context {
     pub query_empty: bool,
     pub space_launch: bool,
     pub everything_enabled: bool,
-    pub file_mode: bool,
+    pub search_filter: i32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -86,7 +85,7 @@ pub fn command_with_modifiers(
         return None;
     }
     let key = |key: Key| text.chars().eq(std::iter::once(char::from(key)));
-    if context.file_mode
+    if context.search_filter != 1
         && modifiers.shift
         && !modifiers.control
         && key(Key::F10)
@@ -100,7 +99,7 @@ pub fn command_with_modifiers(
             Command::FileMenu
         });
     }
-    if modifiers.shift || (modifiers.control && !(context.file_mode && key(Key::Return))) {
+    if modifiers.shift || (modifiers.control && !key(Key::Return)) {
         return None;
     }
     if key(Key::Escape) {
@@ -110,8 +109,6 @@ pub fn command_with_modifiers(
             Command::CloseImport
         } else if !context.query_empty {
             Command::ClearQuery
-        } else if context.file_mode {
-            Command::ReturnToApps
         } else {
             Command::Hide
         });
@@ -120,10 +117,10 @@ pub fn command_with_modifiers(
         return None;
     }
     if key(Key::Tab) {
-        return context.everything_enabled.then_some(if repeat {
+        return (context.everything_enabled && !context.query_empty).then_some(if repeat {
             Command::Consume
         } else {
-            Command::SwitchFileMode
+            Command::NextFilter
         });
     }
     Some(if key(Key::DownArrow) {
@@ -134,13 +131,15 @@ pub fn command_with_modifiers(
         Command::Navigate(Direction::Left)
     } else if context.home && key(Key::RightArrow) {
         Command::Navigate(Direction::Right)
-    } else if key(Key::Return) && context.file_mode {
+    } else if key(Key::Return) && modifiers.control {
         if repeat {
             Command::Consume
         } else {
-            Command::OpenFile(modifiers.control)
+            Command::OpenFile(true)
         }
-    } else if key(Key::Return) || (text == " " && context.space_launch && !context.file_mode) {
+    } else if key(Key::Return)
+        || (text == " " && context.space_launch && context.search_filter != 2)
+    {
         if repeat {
             Command::Consume
         } else {
@@ -172,7 +171,7 @@ mod tests {
             query_empty: true,
             space_launch: false,
             everything_enabled: false,
-            file_mode: false,
+            search_filter: 0,
         }
     }
 
@@ -280,51 +279,72 @@ mod tests {
     }
 
     #[test]
-    fn file_mode_tab_space_enter_and_ime_keep_distinct_behavior() {
-        let home = Context {
+    fn filter_tab_enter_and_ime_keep_distinct_behavior() {
+        let results = Context {
             everything_enabled: true,
+            query_empty: false,
             ..context()
         };
         assert_eq!(
-            command_with_modifiers(&key(Key::Tab), Modifiers::default(), false, &home),
-            Some(Command::SwitchFileMode)
+            command_with_modifiers(&key(Key::Tab), Modifiers::default(), false, &results),
+            Some(Command::NextFilter)
         );
         assert_eq!(
-            command_with_modifiers(
+            command_with_modifiers(&key(Key::Tab), Modifiers::default(), true, &results),
+            Some(Command::Consume)
+        );
+        for modifiers in [
+            Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        ] {
+            assert_eq!(
+                command_with_modifiers(&key(Key::Tab), modifiers, false, &results),
+                None
+            );
+        }
+        assert_eq!(
+            command(
                 &key(Key::Tab),
-                Modifiers {
-                    shift: true,
-                    ..Modifiers::default()
-                },
                 false,
-                &home
+                false,
+                &Context {
+                    query_empty: true,
+                    ..results
+                }
             ),
             None
         );
         assert_eq!(
-            command_with_modifiers(
+            command(
                 &key(Key::Tab),
-                Modifiers {
-                    control: true,
-                    ..Modifiers::default()
-                },
                 false,
-                &home
+                false,
+                &Context {
+                    everything_enabled: false,
+                    ..results
+                }
             ),
             None
         );
-        let file = Context {
-            file_mode: true,
+
+        let files = Context {
+            search_filter: 2,
             space_launch: true,
             everything_enabled: true,
             query_empty: false,
             home: false,
             ..context()
         };
-        assert_eq!(command(" ", false, false, &file), None);
+        assert_eq!(command(" ", false, false, &files), None);
         assert_eq!(
-            command_with_modifiers(&key(Key::Return), Modifiers::default(), false, &file),
-            Some(Command::OpenFile(false))
+            command_with_modifiers(&key(Key::Return), Modifiers::default(), false, &files),
+            Some(Command::Choose)
         );
         assert_eq!(
             command_with_modifiers(
@@ -334,7 +354,7 @@ mod tests {
                     ..Modifiers::default()
                 },
                 false,
-                &file
+                &files
             ),
             Some(Command::OpenFile(true))
         );
@@ -345,10 +365,14 @@ mod tests {
                 false,
                 &Context {
                     query_empty: true,
-                    ..file
+                    ..files
                 }
             ),
-            Some(Command::ReturnToApps)
+            Some(Command::Hide)
+        );
+        assert_eq!(
+            command(&key(Key::Escape), false, false, &files),
+            Some(Command::ClearQuery)
         );
         assert_eq!(
             command_with_modifiers(
@@ -357,7 +381,7 @@ mod tests {
                 false,
                 &Context {
                     composing: true,
-                    ..home
+                    ..results
                 }
             ),
             None

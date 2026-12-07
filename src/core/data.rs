@@ -19,6 +19,8 @@ pub struct ApplicationLibrary {
     pub version: i64,
     pub applications: Option<Vec<AppItem>>,
     pub pinned: Option<Vec<AppItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<Vec<String>>,
     #[serde(flatten)]
     pub unknown: UnknownFields,
 }
@@ -37,6 +39,26 @@ impl ApplicationLibrary {
 
     pub fn has_pin(&self, id: &str) -> bool {
         self.pinned.iter().flatten().any(|item| item.id == id)
+    }
+
+    pub fn is_hidden(&self, id: &str) -> bool {
+        self.hidden.iter().flatten().any(|hidden| hidden == id)
+    }
+
+    pub fn with_hidden(&self, id: &str, hidden: bool) -> Self {
+        let mut next = self.clone();
+        let ids = next.hidden.get_or_insert_default();
+        if hidden {
+            if !ids.iter().any(|current| current == id) {
+                ids.push(id.to_owned());
+            }
+        } else {
+            ids.retain(|current| current != id);
+            if ids.is_empty() {
+                next.hidden = None;
+            }
+        }
+        next
     }
 
     pub fn with_new_pin(&self, item: &AppItem) -> Result<Self> {
@@ -71,6 +93,7 @@ impl ApplicationLibrary {
             version: 1,
             applications: (!applications.is_empty()).then_some(applications),
             pinned,
+            hidden: None,
             unknown: UnknownFields::new(),
         }
     }
@@ -314,5 +337,27 @@ impl DataStore {
             config_load,
             index,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_app_ids_round_trip_and_disappear_when_restored() {
+        let library = ApplicationLibrary::empty()
+            .with_hidden("app:one", true)
+            .with_hidden("app:two", true)
+            .with_hidden("app:one", false);
+        assert!(!library.is_hidden("app:one"));
+        assert!(library.is_hidden("app:two"));
+        let bytes = serde_json::to_vec(&library).expect("serialize hidden apps");
+        let decoded = ApplicationLibrary::decode(&bytes).expect("decode hidden apps");
+        assert!(decoded.is_hidden("app:two"));
+        let restored = decoded.with_hidden("app:two", false);
+        assert!(restored.hidden.is_none());
+        let bytes = serde_json::to_vec(&restored).expect("serialize restored library");
+        assert!(!String::from_utf8(bytes).unwrap().contains("\"hidden\""));
     }
 }

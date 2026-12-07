@@ -20,7 +20,7 @@
   <a href="https://github.com/HBLADEH/velo-launcher/issues">问题反馈</a>
 </p>
 
-Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 **Rust + Slint** 构建。按下 `Alt+Space`，输入应用名称、拼音或首字母，再按 `Enter` 启动；常用应用、首页固定项与 Windows 系统快捷集中在一个窗口中。
+Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 **Rust + Slint** 构建。按下 `Ctrl+Space`，输入应用名称、拼音或首字母，再按 `Enter` 启动；首页集中展示已固定项目、常用应用和其余 GUI 应用，Windows 系统快捷可直接搜索。
 
 原生界面与业务逻辑运行在同一个进程内，设置、应用索引和使用记录保存在本机。支持列表与网格、浅色与深色主题，软件界面为简体中文；本页为主要文档，同时提供 [English README](README.en.md)。
 
@@ -28,16 +28,16 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 
 ## 界面预览
 
-以下是 **Velo v0.13.0 Software** 的 Windows 实机截图，使用独立的演示配置与示例数据。演示中开启了 Everything 和测试版工作台。 [截图说明](docs/images/README.md)
+以下 Windows 实机截图采集自 **Velo v0.13.0 Software**，属于历史记录；其中启动组合与工作台已从当前版本移除。演示开启了 Everything。 [截图说明](docs/images/README.md)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png" />
-    <img src="docs/images/home-light.png" alt="Velo 浅色首页，展示已固定的应用和启动组合、常用项目与 Windows 系统快捷" width="640" />
+    <img src="docs/images/home-light.png" alt="Velo v0.13.0 历史浅色首页，展示已固定应用、常用项目与当时的系统快捷分区" width="640" />
   </picture>
 </p>
-<p align="center"><em>在首页打开固定应用、启动组合、常用项目与系统快捷。</em><br /><a href="docs/images/home-light.png">查看浅色首页</a> · <a href="docs/images/home-dark.png">查看深色首页</a></p>
+<p align="center"><em>历史截图：当前首页改为已固定、常用项目和所有应用三个分区，系统快捷改为搜索访问。</em><br /><a href="docs/images/home-light.png">查看浅色首页</a> · <a href="docs/images/home-dark.png">查看深色首页</a></p>
 
 <table>
   <tr><th>列表搜索</th><th>网格搜索</th></tr>
@@ -45,20 +45,14 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
     <td valign="top"><a href="docs/images/search-list.png"><img src="docs/images/search-list.png" alt="列表搜索公开演示应用，显示名称、路径和选中状态" width="420" /></a><br />名称、路径与图标一目了然，方向键选择、Enter 启动。</td>
     <td valign="top"><a href="docs/images/search-grid.png"><img src="docs/images/search-grid.png" alt="六个演示应用以六列网格排列" width="420" /></a><br />图标与名称按网格排列，支持四个方向键选择。</td>
   </tr>
-  <tr><th>Everything 文件搜索</th><th>启动组合</th></tr>
+  <tr><th>Everything 文件搜索</th><th>原生右键菜单</th></tr>
   <tr>
-    <td valign="top"><a href="docs/images/everything-search.png"><img src="docs/images/everything-search.png" alt="文件模式选中了 Velo 示例会议纪要，列表同时显示其他演示文件和文件夹" width="420" /></a><br />Tab 切换文件模式，搜索文件与文件夹，支持打开、定位和复制路径。</td>
-    <td valign="top"><a href="docs/images/launch-groups.png"><img src="docs/images/launch-groups.png" alt="专注工作组合的三个成员为记事本、计算器和字符映射表" width="420" /></a><br />从应用库拖入成员，保存后搜索组合名称即可批量打开。</td>
-  </tr>
-  <tr><th>工作台（测试版）</th><th>快捷盘（测试版）</th></tr>
-  <tr>
-    <td valign="top"><a href="docs/images/workspace-panel.png"><img src="docs/images/workspace-panel.png" alt="工作台上方是全局动作，下方是当前应用的专属动作" width="320" /></a><br />短按侧键打开双区矩阵。</td>
-    <td valign="top"><a href="docs/images/workspace-gesture.png"><img src="docs/images/workspace-gesture.png" alt="快捷盘向上选中启动器，中央显示松开执行" width="298" /></a><br />长按侧键并划向已绑定的方向，松开执行。</td>
-  </tr>
-  <tr><th>原生右键菜单</th><th>外观设置</th></tr>
-  <tr>
+    <td valign="top"><a href="docs/images/everything-search.png"><img src="docs/images/everything-search.png" alt="文件搜索结果选中了 Velo 示例会议纪要，列表同时显示其他演示文件和文件夹" width="420" /></a><br />搜索后按 Tab 切换全部/应用/文件，支持打开、定位和复制路径。</td>
     <td valign="top"><a href="docs/images/context-menu.png"><img src="docs/images/context-menu.png" alt="7-Zip 的 Windows 原生菜单，包含打开、安装目录、管理员启动和取消置顶" width="420" /></a><br />打开安装目录、以管理员权限启动，或管理首页固定项。</td>
-    <td valign="top"><a href="docs/images/appearance.png"><img src="docs/images/appearance.png" alt="外观设置中的 Windows 蓝主题预览、浅色主题和列表排列" width="420" /></a><br />选择主题与结果排列，保存后生效。</td>
+  </tr>
+  <tr><th colspan="2">外观设置</th></tr>
+  <tr>
+    <td colspan="2" align="center"><a href="docs/images/appearance.png"><img src="docs/images/appearance.png" alt="外观设置中的 Windows 蓝主题预览、浅色主题和列表排列" width="420" /></a><br />选择主题与结果排列，保存后生效。</td>
   </tr>
 </table>
 
@@ -70,7 +64,7 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 - **窗口与会话**：拖动顶部标志、标题或空白区域移动窗口。隐藏后再次呼出，保留当前页面、搜索内容、设置草稿和更新进度。
 - **应用搜索**：支持中文、英文、拼音、首字母、关键词、模糊匹配和单字符拼写容错，结合启动频率、最近使用和查询历史排序。
 - **自动索引**：发现开始菜单、桌面、Windows Apps、Program Files 和自定义目录中的应用；合并重复项，按设置过滤卸载、帮助、更新等辅助入口。
-- **快捷访问**：应用和文件夹都可固定到首页；内置系统快捷支持中文、英文、拼音及缩写搜索。
+- **快捷访问**：应用和文件夹都可固定到首页；“所有应用”自动隐藏 `bash`、`go` 等命令行程序，以及 Program Files 内没有开始菜单或桌面入口的更新器、运行库和辅助程序，右键“隐藏”可从首页移除任意应用，搜索后可取消隐藏；系统快捷支持中文、英文、拼音及缩写搜索。
 - **候选项操作**：列表与网格共用搜索排名；右键可打开应用、打开安装目录、以管理员权限启动或置顶到首页。
 - **自定义项目**：拖入、选择或粘贴文件夹、`.exe`、`.lnk` 或 `.url` 的路径，即可搜索并固定到首页。桌面和开始菜单里的 Steam 游戏快捷方式也会在刷新索引后出现。
 - **外观与偏好**：浅色、深色、跟随系统主题，列表与网格排列，以及登录启动、结果数量、搜索权重和索引刷新设置。窗口使用随主题变化的细描边，Windows 11 使用系统圆角。
@@ -79,8 +73,7 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 
 **0.11.0 新增功能**
 
-- **Everything 文件搜索**：在设置 → 搜索启用并保存后，按 `Tab` 切换文件模式。支持名称、路径和 Everything 语法，以及打开、定位、复制路径和分页。默认关闭，需自行安装并运行 Everything 默认实例；见[使用说明](docs/user-guide.md#everything-文件搜索)。
-- **启动组合**：为组合命名，从带图标的应用库拖入至少两个成员，保存后搜索组合名称即可批量打开；跳过已运行成员，并保留逐项结果和失败重试入口。见[使用说明](docs/user-guide.md#启动组合)。
+- **Everything 文件搜索**：在设置 → 搜索启用并保存后，输入查询即可同时搜索应用和文件；按 `Tab` 在全部/应用/文件中切换，全部结果先列应用。支持名称、路径和 Everything 语法，以及打开、定位、复制路径和分页；文件结果按完整文件名、前缀、后缀和包含关系排序。默认关闭，需自行安装并运行 Everything 默认实例；见[使用说明](docs/user-guide.md#everything-文件搜索)。
 
 ## 下载与安装
 
@@ -99,7 +92,7 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 ## 快速上手
 
 1. 安装并启动 Velo，等待首次索引完成；后续启动优先读取缓存。
-2. 按 `Alt+Space` 呼出窗口，输入应用名称，例如 `code`，也可以输入中文、拼音或首字母。
+2. 按 `Ctrl+Space` 呼出窗口，输入应用名称，例如 `code`，也可以输入中文、拼音或首字母。
 3. 使用方向键选择结果，按 `Enter` 启动；点击星标可固定到首页。
 4. 按 `Ctrl+,` 打开设置，调整快捷键、主题、搜索偏好和索引目录，点击“保存设置”生效。
 
@@ -109,7 +102,7 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 
 常用操作：
 
-- **显示 / 隐藏**：`Alt+Space`，可在设置 → 快捷键中重新录制。
+- **显示 / 隐藏**：`Ctrl+Space`，可在设置 → 快捷键中重新录制。
 - **选择结果**：`↑` / `↓`；首页与网格也支持 `←` / `→`。
 - **启动选中项**：`Enter`；默认也支持 `Space`。
 - **清空 / 返回 / 隐藏**：`Esc`，按当前页面和输入状态逐级处理。
@@ -117,7 +110,7 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 - **设置**：`Ctrl+,` 或齿轮按钮；备份位于设置 → 备份，更新位于设置 → 关于。
 - **完全退出**：通知区域的 Velo 托盘图标 → 右键 → 退出。
 
-如需输入 `visual studio` 等带空格的查询，在设置 → 常规关闭“按空格键启动选中应用”。输入法合成期间，确认、空格、方向键和 `Esc` 优先交给输入法。Everything 文件模式的空格始终用于输入。
+如需输入 `visual studio` 等带空格的查询，在设置 → 常规关闭“按空格键启动选中应用”。输入法合成期间，确认、空格、方向键和 `Esc` 优先交给输入法。选中文件结果时空格仍用于输入。
 
 可开启“全屏时禁止快捷键呼出”，托盘入口仍可使用。更多操作、数据目录与常见问题见[用户指南](docs/user-guide.md)。
 
@@ -132,7 +125,7 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 ### 各层负责什么
 
 - **界面**：[ui/](ui/) 定义页面、控件、主题与动效；[src/ui.rs](src/ui.rs)、[src/business.rs](src/business.rs) 等模块连接 Slint 模型与业务回调。
-- **业务与数据**：[src/core/](src/core/) 管理配置、搜索、历史、应用库、索引、启动组合、文件查询和更新；[service.rs](src/core/service.rs) 组织有界后台任务与状态快照。
+- **业务与数据**：[src/core/](src/core/) 管理配置、搜索、历史、应用库、索引、文件查询和更新；[service.rs](src/core/service.rs) 组织有界后台任务与状态快照。
 - **Windows 集成**：[src/platform/windows/](src/platform/windows/) 集中管理窗口、IME、热键、托盘、Shell、COM、图标及安装更新所需的系统调用。
 - **程序入口**：[src/main.rs](src/main.rs) 解析启动参数、组装组件并运行事件循环；Slint 页面和固定资源在编译时嵌入程序。
 
@@ -176,7 +169,7 @@ docs/                用户文档、工程说明、版本说明与验证证据
 
 ## 文档
 
-- [用户指南](docs/user-guide.md)：自定义项目、文件搜索、启动组合、备份、更新与常见问题。
+- [用户指南](docs/user-guide.md)：自定义项目、文件搜索、备份、更新与常见问题。
 - [开发说明](docs/development.md)：环境准备、日常预览、验证、清理与打包。
 - [Rust 工程说明](docs/rust-engineering.md)：模块职责、线程边界、实例隔离与兼容契约。
 - [系统快捷入口](docs/system-shortcuts.md)：支持的入口及 Windows 兼容性。

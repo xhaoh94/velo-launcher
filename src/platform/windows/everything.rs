@@ -240,12 +240,7 @@ fn worker(mailbox: Arc<Mailbox>, notify: Box<Notify>) {
         // prevents a late synchronous WM_COPYDATA from blocking Everything
         // while this worker waits on its request mailbox.
         let result = create_receiver().and_then(|hwnd| {
-            let result = search(
-                hwnd,
-                &request.query,
-                request.offset,
-                Some((&mailbox.epoch, request.epoch)),
-            );
+            let result = search_ranked(hwnd, &request.query, Some((&mailbox.epoch, request.epoch)));
             EXPECTED_REPLY.with(|expected| expected.set(0));
             destroy_receiver(hwnd);
             REPLY.with(|reply| reply.borrow_mut().take());
@@ -259,6 +254,82 @@ fn worker(mailbox: Arc<Mailbox>, notify: Box<Notify>) {
         pending.closed = true;
         pending.latest = None;
     }
+}
+
+/// Loads a bounded candidate set, adds exact-name matches that fall beyond the
+/// bounded pages, and ranks the merged set before the UI paginates it locally.
+fn search_ranked(
+    receiver: HWND,
+    query: &str,
+    cancellation: Option<(&AtomicU64, u64)>,
+) -> Result<(Vec<FileHit>, usize), Error> {
+    let mut hits = Vec::new();
+    let mut total = 0usize;
+    let mut offset = 0u32;
+    loop {
+        let (page, page_total) = search(receiver, query, offset, cancellation)?;
+        if offset == 0 {
+            total = page_total;
+        }
+        if page.is_empty() {
+            break;
+        }
+        offset = offset.saturating_add(page.len() as u32);
+        hits.extend(page);
+        if hits.len() >= file_search::MAX_RESULTS || offset as usize >= total {
+            break;
+        }
+    }
+    if total > hits.len()
+        && plain_filename_query(query)
+        && let Ok((exact, _)) = search(receiver, &format!("wfn:{query}"), 0, cancellation)
+    {
+        for hit in exact {
+            if !hits.iter().any(|old| old.path == hit.path) {
+                hits.push(hit);
+            }
+        }
+    }
+    file_search::rank_hits(query, &mut hits);
+    hits.truncate(file_search::MAX_RESULTS);
+    Ok((hits, total))
+}
+
+fn plain_filename_query(query: &str) -> bool {
+    !query.is_empty()
+        && !query.chars().any(|character| {
+            character.is_whitespace()
+                || matches!(
+                    character,
+                    '\\' | '/'
+                        | ':'
+                        | '*'
+                        | '?'
+                        | '"'
+                        | '<'
+                        | '>'
+                        | '|'
+                        | '!'
+                        | '('
+                        | ')'
+                        | '['
+                        | ']'
+                        | '{'
+                        | '}'
+                        | '\''
+                        | '~'
+                        | '@'
+                        | '#'
+                        | '$'
+                        | '%'
+                        | '^'
+                        | '&'
+                        | '+'
+                        | '='
+                        | ','
+                        | ';'
+                )
+        })
 }
 
 fn search(

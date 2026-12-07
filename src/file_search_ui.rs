@@ -2,7 +2,7 @@
 //! on the bounded runtime workers; this controller only owns visible file state.
 use crate::business::{owner, request_management};
 use crate::platform::windows::interaction;
-use crate::{AppWindow, FileEntry, navigation};
+use crate::{AppWindow, FileEntry};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -15,12 +15,10 @@ pub struct Controller {
     app: slint::Weak<AppWindow>,
     runtime: Rc<RefCell<Runtime>>,
     file_generation: Cell<u64>,
-    file_offset: Cell<u32>,
+    file_visible: Cell<usize>,
     file_paths: RefCell<Vec<FileHit>>,
     file_status: Cell<FileStatus>,
     everything_enabled: Cell<bool>,
-    app_selected: RefCell<slint::SharedString>,
-    file_selected: RefCell<slint::SharedString>,
     file_restore_count: Cell<usize>,
     file_last_query: RefCell<String>,
 }
@@ -30,64 +28,25 @@ impl Controller {
             app: app.as_weak(),
             runtime,
             file_generation: Cell::new(0),
-            file_offset: Cell::new(0),
+            file_visible: Cell::new(0),
             file_paths: RefCell::new(Vec::new()),
             file_status: Cell::new(FileStatus::Disabled),
             everything_enabled: Cell::new(false),
-            app_selected: RefCell::default(),
-            file_selected: RefCell::default(),
             file_restore_count: Cell::new(file_search::PAGE_SIZE as usize),
             file_last_query: RefCell::default(),
-        });
-        let weak = Rc::downgrade(&controller);
-        app.on_file_mode_changed(move |enabled| {
-            if let Some(controller) = weak.upgrade()
-                && let Some(app) = controller.app.upgrade()
-            {
-                if !enabled {
-                    controller.remember_file_view(&app);
-                }
-                controller.suspend_file_search(&app);
-                let enabled = enabled && controller.everything_enabled.get();
-                app.set_selection_notice("".into());
-                if enabled {
-                    *controller.app_selected.borrow_mut() = app.get_selected_id();
-                    controller.resume_file_search(&app);
-                } else {
-                    app.set_file_status("".into());
-                    let selected = controller.app_selected.borrow().clone();
-                    app.set_selected_id(selected.clone());
-                    app.invoke_input_edited(app.get_input_text());
-                    let models = [
-                        app.get_pinned_items(),
-                        app.get_frequent_items(),
-                        app.get_system_items(),
-                        app.get_result_items(),
-                    ];
-                    if models
-                        .iter()
-                        .any(|model| model.iter().any(|row| row.id == selected))
-                    {
-                        app.set_selected_id(selected);
-                    }
-                }
-            }
         });
         let weak = Rc::downgrade(&controller);
         app.on_file_load_more(move || {
             if let Some(controller) = weak.upgrade()
                 && let Some(app) = controller.app.upgrade()
             {
-                controller.queue_file_search(
-                    app.get_input_text().to_string(),
-                    controller.file_offset.get(),
-                );
+                controller.load_more(&app);
             }
         });
         let weak = Rc::downgrade(&controller);
         app.on_file_chosen(move |id, locate| {
             if let Some(controller) = weak.upgrade() {
-                controller.open_file(&id, locate);
+                controller.open(&id, locate);
             }
         });
         let weak = Rc::downgrade(&controller);
@@ -103,11 +62,13 @@ impl Controller {
             {
                 app.set_native_dialog_active(false);
                 match action {
-                    1 => controller.open_file(&path, false),
-                    2 => controller.open_file(&path, true),
-                    3 => app.set_selection_notice("已复制完整路径".into()),
+                    interaction::FILE_OPEN => controller.open(&path, false),
+                    interaction::FILE_LOCATE => controller.open(&path, true),
+                    interaction::FILE_COPY_PATH => {
+                        app.set_selection_notice("已复制完整路径".into());
+                    }
                     interaction::FILE_PIN_FOLDER | interaction::FILE_UNPIN_FOLDER
-                        if app.get_file_mode()
+                        if controller.includes_files(&app)
                             && controller
                                 .file_paths
                                 .borrow()
@@ -168,12 +129,12 @@ impl Controller {
         app.on_file_presentation_changed(move |presented| {
             if let Some(controller) = weak.upgrade()
                 && let Some(app) = controller.app.upgrade()
-                && app.get_file_mode()
+                && controller.includes_files(&app)
             {
                 if presented {
-                    controller.resume_file_search(&app);
+                    controller.activate(&app);
                 } else {
-                    controller.remember_file_view(&app);
+                    controller.remember_file_view();
                     controller.suspend_file_search(&app);
                 }
             }
@@ -182,59 +143,80 @@ impl Controller {
         controller
     }
     pub fn configure(&self, config: &Everything) {
-        self.everything_enabled.set(config.enabled);
+        let was_enabled = self.everything_enabled.replace(config.enabled);
         self.runtime
             .borrow_mut()
             .configure_file_search(config.enabled);
         if let Some(app) = self.app.upgrade() {
             app.set_everything_enabled(config.enabled);
             app.set_everything_executable(config.executable.as_str().into());
-            if !config.enabled && app.get_file_mode() {
-                app.set_file_mode(false);
+            if config.enabled && !was_enabled && app.get_search_filter() != 0 {
+                app.set_search_filter(0);
+            }
+            if !config.enabled {
+                self.suspend_file_search(&app);
+                app.set_file_status("".into());
+                if app.get_search_filter() != 1 {
+                    app.set_search_filter(1);
+                }
             }
         }
     }
     pub fn input(&self, query: &str) {
-        self.queue_file_search(query.to_owned(), 0);
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        if self.includes_files(&app) {
+            self.queue_file_search(query.to_owned());
+        }
     }
-
-    fn remember_file_view(&self, app: &AppWindow) {
-        // Don't shrink the saved range if the user leaves again mid-restoration.
-        let loaded = self.file_paths.borrow().len();
+    pub fn activate(&self, app: &AppWindow) {
+        let query = app.get_input_text().to_string();
+        if query.is_empty() {
+            self.suspend_file_search(app);
+            app.set_file_status("".into());
+        } else {
+            self.queue_file_search(query);
+        }
+    }
+    pub fn deactivate(&self, app: &AppWindow) {
+        self.remember_file_view();
+        self.suspend_file_search(app);
+        app.set_file_status("".into());
+    }
+    fn remember_file_view(&self) {
         self.file_restore_count
-            .set(loaded.max(self.file_restore_count.get()));
-        *self.file_selected.borrow_mut() = app.get_selected_id();
+            .set(self.file_visible.get().max(file_search::PAGE_SIZE as usize));
+    }
+    pub fn contains(&self, id: &str) -> bool {
+        self.file_paths
+            .borrow()
+            .iter()
+            .take(self.file_visible.get())
+            .any(|hit| hit.path == id)
+    }
+    pub fn ids(&self) -> Vec<String> {
+        self.file_paths
+            .borrow()
+            .iter()
+            .take(self.file_visible.get())
+            .map(|hit| hit.path.clone())
+            .collect()
+    }
+    fn includes_files(&self, app: &AppWindow) -> bool {
+        self.everything_enabled.get() && app.get_search_filter() != 1
     }
 
     fn suspend_file_search(&self, app: &AppWindow) {
         self.file_generation
             .set(self.file_generation.get().wrapping_add(1));
         self.runtime.borrow().cancel_file_search();
-        self.file_offset.set(0);
+        self.file_visible.set(0);
         self.file_paths.borrow_mut().clear();
         app.set_file_items(ModelRc::default());
         app.set_file_total(0);
         app.set_file_loading(false);
         app.set_file_retryable(false);
-    }
-
-    fn resume_file_search(&self, app: &AppWindow) {
-        app.set_selected_id(self.file_selected.borrow().clone());
-        self.queue_file_search(app.get_input_text().to_string(), 0);
-    }
-
-    pub fn navigate(&self, app: &AppWindow, direction: navigation::Direction) {
-        let paths = self.file_paths.borrow();
-        let rows = navigation::choice_rows(&[paths.len(), 0, 0], 1);
-        let current = paths
-            .iter()
-            .position(|item| item.path == app.get_selected_id().as_str());
-        if let Some(index) = navigation::navigate(&rows, current, direction)
-            && let Some(item) = paths.get(index)
-        {
-            app.set_selected_id(item.path.as_str().into());
-            app.invoke_ensure_selection_visible(index as i32);
-        }
     }
     pub fn receive(&self, event: Event) {
         let Some(app) = self.app.upgrade() else {
@@ -248,7 +230,7 @@ impl Controller {
                 result,
             } => {
                 if generation != self.file_generation.get()
-                    || !app.get_file_mode()
+                    || !self.includes_files(&app)
                     || !app.get_presented()
                     || !app.get_file_active()
                     || query != app.get_input_text().as_str()
@@ -257,20 +239,18 @@ impl Controller {
                 }
                 match result {
                     Ok((hits, total)) => {
-                        let mut paths = self.file_paths.borrow_mut();
-                        if offset == 0 {
-                            paths.clear();
-                        } else if offset != self.file_offset.get() {
+                        if offset != 0 {
                             return;
                         }
-                        let next_offset = offset.saturating_add(hits.len() as u32);
-                        self.file_offset.set(next_offset);
-                        let remaining = file_search::MAX_RESULTS.saturating_sub(paths.len());
-                        for hit in hits.into_iter().take(remaining) {
-                            if !paths.iter().any(|old| old.path == hit.path) {
-                                paths.push(hit);
-                            }
-                        }
+                        let mut paths = self.file_paths.borrow_mut();
+                        paths.clear();
+                        paths.extend(hits.into_iter().take(file_search::MAX_RESULTS));
+                        let visible = self
+                            .file_restore_count
+                            .get()
+                            .min(paths.len())
+                            .max((file_search::PAGE_SIZE as usize).min(paths.len()));
+                        self.file_visible.set(visible);
                         let status = if paths.is_empty() {
                             FileStatus::Empty
                         } else {
@@ -280,17 +260,11 @@ impl Controller {
                         app.set_file_status(status.message(false).into());
                         app.set_file_loading(false);
                         app.set_file_retryable(false);
-                        self.update_file_rows(&app, &paths, total);
-                        if paths.len() < self.file_restore_count.get()
-                            && next_offset < total as u32
-                            && next_offset < file_search::MAX_RESULTS as u32
-                            && next_offset > offset
-                        {
-                            self.queue_file_search(query, next_offset);
-                        }
+                        self.update_file_rows(&app, &paths[..visible], total);
                     }
                     Err(error) => {
                         self.file_paths.borrow_mut().clear();
+                        self.file_visible.set(0);
                         let status = match error {
                             velo_slint::platform::windows::everything::Error::NotRunning => {
                                 FileStatus::NotRunning
@@ -333,10 +307,10 @@ impl Controller {
                 match result {
                     Ok(()) => {
                         app.invoke_clear_input();
-                        app.set_file_mode(false);
                         app.set_file_items(ModelRc::default());
                         app.set_file_total(0);
                         app.set_file_status("".into());
+                        app.set_search_filter(if app.get_everything_enabled() { 0 } else { 1 });
                         app.invoke_launch_started(true);
                         app.invoke_launch_finished(true);
                     }
@@ -385,56 +359,69 @@ impl Controller {
             _ => {}
         }
     }
-    fn queue_file_search(&self, query: String, offset: u32) {
+    fn queue_file_search(&self, query: String) {
         let Some(app) = self.app.upgrade() else {
             return;
         };
-        if !app.get_everything_enabled() {
+        if !self.includes_files(&app) {
             return;
         }
-        if *self.file_last_query.borrow() != query {
+        let query_changed = *self.file_last_query.borrow() != query;
+        if query_changed {
             self.file_restore_count.set(file_search::PAGE_SIZE as usize);
             *self.file_last_query.borrow_mut() = query.clone();
-            *self.file_selected.borrow_mut() = "".into();
-            app.set_selected_id("".into());
         }
-        if !app.get_presented()
-            || app.get_appearance_open()
-            || app.get_import_open()
-            || app.get_groups_open()
-        {
+        if !app.get_presented() || app.get_appearance_open() || app.get_import_open() {
             return;
         }
         if query.is_empty() {
             self.suspend_file_search(&app);
-            app.set_file_status("输入名称，查找本机文件".into());
+            app.set_file_status("".into());
             return;
         }
-        if offset == 0 {
-            self.file_generation
-                .set(self.file_generation.get().wrapping_add(1));
-            self.file_paths.borrow_mut().clear();
-            self.file_offset.set(0);
-            app.set_file_items(ModelRc::default());
-            app.set_file_total(0);
-        }
-        if app.get_file_loading() && offset > 0 {
-            return;
+        self.file_generation
+            .set(self.file_generation.get().wrapping_add(1));
+        self.file_paths.borrow_mut().clear();
+        self.file_visible.set(0);
+        app.set_file_items(ModelRc::default());
+        app.set_file_total(0);
+        let selected = app.get_selected_id();
+        if query_changed && !app.get_result_items().iter().any(|row| row.id == selected) {
+            app.set_selected_id("".into());
         }
         self.file_status.set(FileStatus::Searching);
         app.set_file_loading(true);
         app.set_file_retryable(false);
         app.set_file_status("正在搜索文件…".into());
+        app.invoke_layout_changed();
+        app.invoke_icon_viewport_changed();
         if !self
             .runtime
             .borrow_mut()
-            .file_search(query, self.file_generation.get(), offset)
+            .file_search(query, self.file_generation.get(), 0)
         {
             self.file_status.set(FileStatus::Error);
             app.set_file_loading(false);
             app.set_file_retryable(true);
             app.set_file_status("无法启动 Everything 查询，请稍后重试。".into());
         }
+    }
+
+    fn load_more(&self, app: &AppWindow) {
+        if !self.includes_files(app) || app.get_file_loading() {
+            return;
+        }
+        let paths = self.file_paths.borrow();
+        let visible = self
+            .file_visible
+            .get()
+            .saturating_add(file_search::PAGE_SIZE as usize)
+            .min(paths.len());
+        if visible == self.file_visible.get() {
+            return;
+        }
+        self.file_visible.set(visible);
+        self.update_file_rows(app, &paths[..visible], app.get_file_total() as usize);
     }
 
     fn update_file_rows(&self, app: &AppWindow, paths: &[FileHit], total: usize) {
@@ -453,13 +440,11 @@ impl Controller {
             .collect::<Vec<_>>();
         app.set_file_items(Rc::new(VecModel::from(rows)).into());
         app.set_file_total(total.min(i32::MAX as usize) as i32);
-        if !paths.is_empty()
-            && !paths
-                .iter()
-                .any(|hit| hit.path == app.get_selected_id().as_str())
-            && (paths.len() >= self.file_restore_count.get()
-                || self.file_offset.get() as usize >= total)
-        {
+        let selected = app.get_selected_id();
+        let app_selected = app.get_search_filter() != 2
+            && app.get_result_items().iter().any(|row| row.id == selected);
+        let file_selected = paths.iter().any(|hit| hit.path == selected.as_str());
+        if !paths.is_empty() && !app_selected && !file_selected {
             app.set_selected_id(paths[0].path.as_str().into());
         }
         if paths.len() == file_search::MAX_RESULTS && total > file_search::MAX_RESULTS {
@@ -472,18 +457,22 @@ impl Controller {
             .iter()
             .position(|hit| hit.path == app.get_selected_id().as_str())
         {
-            app.invoke_ensure_selection_visible(index as i32);
+            let offset = if app.get_search_filter() != 2 {
+                app.get_result_items().row_count() as i32
+            } else {
+                0
+            };
+            app.invoke_ensure_selection_visible(offset + index as i32);
         }
     }
 
-    fn open_file(&self, path: &str, locate: bool) {
+    pub fn open(&self, path: &str, locate: bool) {
         let Some(app) = self.app.upgrade() else {
             return;
         };
         if !app.get_presented()
             || app.get_native_dialog_active()
-            || !app.get_file_mode()
-            || !app.get_everything_enabled()
+            || !self.includes_files(&app)
             || !self.file_paths.borrow().iter().any(|hit| hit.path == path)
         {
             return;
@@ -512,7 +501,7 @@ impl Controller {
         if !app.get_presented() || app.get_native_dialog_active() || app.get_management_busy() {
             return;
         }
-        if !app.get_file_mode() {
+        if !self.includes_files(&app) {
             return;
         }
         let Some(is_folder) = self

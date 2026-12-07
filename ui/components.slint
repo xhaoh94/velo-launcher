@@ -42,7 +42,6 @@ export global Theme {
     in-out property <bool> presented: false;
     out property <length> app-icon-size: 32px;
     out property <length> grid-icon-size: 38px;
-    out property <length> group-icon-size: 24px;
     out property <ThemePalette> light-palette: {
         bg: #f6f8fc, fg: #192b43, muted: #63758c, border: #dfe7f1,
         window-border: #b7c5d6, selected: #e7f1ff, accent: #0067c0,
@@ -425,10 +424,6 @@ export component HomeSection inherits Rectangle {
     in property <[LauncherItem]> items;
     in property <string> selected-id;
     in property <bool> entered;
-    in property <bool> expandable: false;
-    in property <bool> expanded: false;
-    in property <int> total-count: root.items.length;
-    callback expansion-toggled();
     callback hovered(string);
     callback chosen(string);
     callback context-menu(string);
@@ -447,10 +442,9 @@ export component HomeSection inherits Rectangle {
         x: 12px; y: 0px; width: parent.width - 14px; height: 16px;
         spacing: 7px;
         Text { text: root.title; font-size: 12px; font-weight: 600; color: Theme.fg; }
-        Text { text: root.total-count; font-size: 10px; color: Theme.muted; }
+        Text { text: root.items.length; font-size: 10px; color: Theme.muted; }
         Rectangle { horizontal-stretch: 1; background: transparent; }
         Text { text: root.hint; font-size: 10px; color: Theme.muted; }
-        if root.expandable: ActionButton { text: root.expanded ? "收起" : "展开全部"; flat: true; width: 62px; height: 22px; activated => { root.expansion-toggled(); } }
     }
     if root.items.length == 0 && root.empty-message != "": Rectangle {
         x: 2px; y: 28px; width: parent.width - 4px; height: 51px;

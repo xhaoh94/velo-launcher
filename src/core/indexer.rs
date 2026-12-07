@@ -84,6 +84,64 @@ pub fn extension(path: &str, extension: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case(extension))
 }
 
+/// True for executables that Windows would start in a console, including
+/// shortcuts that resolve to a console target. These entries stay searchable
+/// and pinnable, but the home "all apps" grid omits them.
+pub fn is_console_application(item: &AppItem) -> bool {
+    let target = if matches!(
+        Path::new(&item.exec_path).extension().and_then(|value| value.to_str()),
+        Some(extension)
+            if extension.eq_ignore_ascii_case("exe")
+                || extension.eq_ignore_ascii_case("bat")
+                || extension.eq_ignore_ascii_case("cmd")
+    ) {
+        item.exec_path.as_str()
+    } else if extension(&item.path, "exe") {
+        item.path.as_str()
+    } else {
+        return false;
+    };
+    if !Path::new(target).is_absolute() {
+        return false;
+    }
+    let extension = Path::new(target)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
+    if extension.eq_ignore_ascii_case("bat") || extension.eq_ignore_ascii_case("cmd") {
+        return true;
+    }
+    pe_subsystem(Path::new(target)) == Some(3)
+}
+
+fn pe_subsystem(path: &Path) -> Option<u16> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = fs::File::open(path).ok()?;
+    let mut dos = [0u8; 64];
+    file.read_exact(&mut dos).ok()?;
+    if &dos[..2] != b"MZ" {
+        return None;
+    }
+    let pe_offset = u32::from_le_bytes(dos[0x3c..0x40].try_into().ok()?) as u64;
+    file.seek(SeekFrom::Start(pe_offset)).ok()?;
+    let mut header = [0u8; 94];
+    file.read_exact(&mut header).ok()?;
+    pe_subsystem_from_header(&header)
+}
+
+fn pe_subsystem_from_header(header: &[u8]) -> Option<u16> {
+    if header.len() < 94 || &header[..4] != b"PE\0\0" {
+        return None;
+    }
+    let magic = u16::from_le_bytes(header[24..26].try_into().ok()?);
+    if magic != 0x10b && magic != 0x20b {
+        return None;
+    }
+    Some(u16::from_le_bytes(
+        header[24 + 68..24 + 70].try_into().ok()?,
+    ))
+}
+
 pub fn modified_ns(metadata: &fs::Metadata) -> i64 {
     metadata
         .modified()
@@ -503,4 +561,44 @@ pub fn visible(items: &[AppItem], filter: bool) -> Vec<AppItem> {
             .cloned()
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pe_header(magic: u16, subsystem: u16) -> [u8; 94] {
+        let mut header = [0u8; 94];
+        header[..4].copy_from_slice(b"PE\0\0");
+        header[24..26].copy_from_slice(&magic.to_le_bytes());
+        header[92..94].copy_from_slice(&subsystem.to_le_bytes());
+        header
+    }
+
+    #[test]
+    fn pe_subsystem_distinguishes_gui_and_console_headers() {
+        assert_eq!(pe_subsystem_from_header(&pe_header(0x10b, 2)), Some(2));
+        assert_eq!(pe_subsystem_from_header(&pe_header(0x20b, 3)), Some(3));
+        assert_eq!(pe_subsystem_from_header(&pe_header(0x999, 2)), None);
+        assert_eq!(pe_subsystem_from_header(b"MZ"), None);
+    }
+
+    #[test]
+    fn console_shortcut_targets_and_batch_files_are_filterable() {
+        let command = AppItem {
+            exec_path: "C:/tools/run.cmd".into(),
+            ..AppItem::default()
+        };
+        assert!(is_console_application(&command));
+        let direct = AppItem {
+            path: "C:/tools/run.exe".into(),
+            ..AppItem::default()
+        };
+        assert!(!is_console_application(&direct));
+        let url = AppItem {
+            path: "C:/tools/site.url".into(),
+            ..AppItem::default()
+        };
+        assert!(!is_console_application(&url));
+    }
 }

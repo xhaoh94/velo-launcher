@@ -8,7 +8,7 @@
 
 - [用户指南](user-guide.md)：安装、快捷键、搜索、自定义应用、备份、更新与数据目录。
 - [系统快捷入口](system-shortcuts.md)：入口列表、操作语义与兼容范围。
-- v0.13.0 启动器、工作台、宣传片分镜及构建与采集记录。 [界面截图](images/README.md)
+- v0.13.0 启动器、宣传片分镜及构建与采集记录。 [界面截图](images/README.md)
 - [实现流程图](diagrams/README.md)：中英文 SVG 及重新生成方式。
 - [v0.13.3 版本说明](releases/0.13.3.md) · [v0.13.2 版本说明](releases/0.13.2.md) · [v0.13.1 版本说明](releases/0.13.1.md) · [v0.13.0 版本说明](releases/0.13.0.md) · [v0.12.0 版本说明](releases/0.12.0.md) · [v0.11.2 版本说明](releases/0.11.2.md) · [v0.11.0 版本说明](releases/0.11.0.md) · [v0.10.0 版本说明](releases/0.10.0.md)
 
@@ -18,8 +18,6 @@
 - [开发说明](development.md)：工具链、构建、预览、测试、清理与打包。
 - [Rust 工程说明](rust-engineering.md)：模块职责、线程边界、生命周期、隔离与兼容数据。
 - [Everything 文件搜索](everything-file-search-proposal.md)：当前实现、可选依赖、失败处理与验证范围。
-- [启动组合](launch-groups-proposal.md)：成员配置、运行检测、调度与重试语义。
-- [Workspace v0.2](plans/velo-workspace-v0.2/implementation.md) · [径向窗口验收记录](baselines/2026-11-21-workspace-v02/README.md)
 
 ## 验证与发行
 

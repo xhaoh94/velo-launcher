@@ -235,25 +235,55 @@ impl Controller {
                     app.get_selected_id().is_empty(),
                     "clearing_search_leaves_home_unselected",
                 )?;
+                let pinned = app.get_pinned_items();
+                let frequent = app.get_frequent_items();
+                let represented: std::collections::BTreeSet<String> = pinned
+                    .iter()
+                    .chain(frequent.iter())
+                    .map(|row| row.id.to_string())
+                    .collect();
                 self.check(
-                    app.get_system_total_count() > 12 && app.get_system_items().row_count() == 12,
-                    "home_system_shortcuts_start_with_twelve",
+                    app.get_all_items().row_count() > 0
+                        && app
+                            .get_all_items()
+                            .iter()
+                            .all(|row| !row.system && !represented.contains(row.id.as_str())),
+                    "home_all_apps_exclude_pinned_frequent_and_system_tools",
                 )?;
-                app.set_all_system_tools(true);
-                // Slint changed handlers run on the next event-loop turn.
-                // Observe the published choices after that turn, as users do.
-                self.stage.set(50);
+                self.stage.set(60);
             }
-            50 if app.get_system_items().row_count() == app.get_system_total_count() as usize => {
-                self.check(
-                    app.get_system_items().row_count() > 12,
-                    "system_expansion_publishes_all_choices",
-                )?;
-                self.check(
-                    app.get_selected_id().is_empty(),
-                    "expanding_system_tools_leaves_home_unselected",
-                )?;
-                app.set_all_system_tools(false);
+            60 => {
+                if let Some(row) = app.get_frequent_items().row_data(0) {
+                    *self.selected.borrow_mut() = row.id.clone();
+                    app.invoke_application_menu_completed(row.id, interaction::APP_HIDE);
+                    self.stage.set(61);
+                } else {
+                    Self::query(app, "系统");
+                    self.stage.set(51);
+                }
+            }
+            61 if !app.get_management_busy() => {
+                let id = self.selected.borrow().clone();
+                let absent = [
+                    app.get_pinned_items(),
+                    app.get_frequent_items(),
+                    app.get_all_items(),
+                ]
+                .iter()
+                .all(|model| model.iter().all(|row| row.id != id));
+                if absent {
+                    self.check(true, "hide_removes_frequent_app_from_home")?;
+                    app.invoke_application_menu_completed(id, interaction::APP_HIDE);
+                    self.stage.set(62);
+                }
+            }
+            62 if !app.get_management_busy()
+                && app
+                    .get_frequent_items()
+                    .iter()
+                    .any(|row| row.id == *self.selected.borrow()) =>
+            {
+                self.check(true, "unhide_restores_frequent_app")?;
                 Self::query(app, "系统");
                 self.stage.set(51);
             }
@@ -429,7 +459,7 @@ impl Controller {
             44 if app.get_confirmation_open() && app.get_confirmation_layout_ready() => {
                 Self::key(app, Key::Tab);
                 Self::key(app, Key::Return);
-                self.stage.set(45);
+                self.stage.set(60);
             }
             45 if !app.get_management_busy() => {
                 self.check(

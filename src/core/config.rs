@@ -59,7 +59,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             version: 1,
-            hotkey: "Alt+Space".into(),
+            hotkey: "Ctrl+Space".into(),
             disable_hotkey_fullscreen: false,
             max_results: 8,
             theme: "system".into(),
