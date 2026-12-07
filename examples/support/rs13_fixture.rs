@@ -15,8 +15,6 @@ pub const SCENES: &[&str] = &[
     "settings-2",
     "settings-3",
     "settings-4",
-    "settings-5",
-    "settings-6",
     "scanning",
     "error",
     "update",
@@ -27,8 +25,6 @@ pub const SCENES: &[&str] = &[
     "home-empty-frequent",
     "custom-bottom",
     "settings-4-bottom",
-    "settings-5-bottom",
-    "settings-6-bottom",
     "missing-icon",
     "recording",
     "home-space",
@@ -239,7 +235,7 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
         }
         "update" | "update-download" | "update-download-unknown" => {
             app.invoke_show_appearance(true);
-            app.set_settings_tab(6);
+            app.set_settings_tab(4);
             app.set_update_available(true);
             app.set_update_release_label("v0.11.1 · 2026-11-19".into());
             app.set_update_notes(concat!(
@@ -274,7 +270,7 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
                 app.set_settings_tab(tab.trim_end_matches("-bottom").parse().unwrap_or(0));
             } else if scene == "recording" {
                 app.invoke_show_appearance(true);
-                app.set_settings_tab(1);
+                app.set_settings_tab(0);
                 app.set_hotkey_recording(true);
             }
         }
@@ -289,14 +285,8 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
 // The tab's changed-handler resets scrolling and disclosure state on the next
 // event-loop pass. Apply bottom states afterwards, before the later capture.
 pub fn settle(app: &AppWindow, scene: &str) {
-    match scene {
-        "settings-4-bottom" => app.set_settings_scroll_y(-430.0),
-        "settings-5-bottom" => app.set_settings_scroll_y(-1080.0),
-        "update" => app.set_settings_scroll_y(-1080.0),
-        "settings-6-bottom" => {
-            app.invoke_show_licenses(true);
-            app.set_settings_scroll_y(-1320.0);
-        }
-        _ => {}
+    if scene == "settings-4-bottom" {
+        app.invoke_show_licenses(true);
+        app.set_settings_scroll_y(-420.0);
     }
 }

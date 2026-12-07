@@ -24,7 +24,7 @@ Velo is an application launcher for **Windows 10 / 11 x64**, built with **Rust +
 
 The native UI and application logic run in a single process. Settings, the app index and usage history stay on your computer. A light or dark theme is available, with a list layout by default. This page accompanies the [primary Chinese documentation](README.md).
 
-> **v0.14.1** redesigns Settings into a single page, removes the backup and space-launch options, and groups appearance, app behavior, search/indexing and version updates. Installers are currently unsigned. [v0.14.1 release notes (Chinese)](docs/releases/0.14.1.md)
+> **v0.14.2 test build** redesigns Settings with a category sidebar: General, Appearance, Search & Files, App Index, and Updates & About. Only a test build is produced; the [v0.14.1 local package](docs/releases/0.14.1.md) keeps the previous Settings layout.
 
 ## Screenshots
 
@@ -107,7 +107,7 @@ Common controls:
 - **Launch**: `Enter`; `Space` is also enabled by default.
 - **Clear / return / hide**: `Esc`, according to the current page and input state.
 - **Result menu**: right-click or `Shift+F10`.
-- **Settings**: `Ctrl+,` or the gear button. The single settings page manages appearance, app behavior, search/indexing and version updates.
+- **Settings**: `Ctrl+,` or the gear button. Settings uses a category sidebar for General, Appearance, Search & Files, App Index, and Updates & About.
 - **Exit completely**: right-click the Velo tray icon and choose Exit.
 
 For queries containing spaces, such as `visual studio`, Space always types a space. During IME composition, confirmation, spaces, arrows and `Esc` go to the input method first.

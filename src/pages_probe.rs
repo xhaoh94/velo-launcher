@@ -184,6 +184,37 @@ impl Controller {
             }
             10 => {
                 self.check(app.get_appearance_open(), "settings_open")?;
+                crate::interaction_probe::click(app, 100.0, 143.0);
+                self.check(
+                    app.get_settings_tab() == 1 && app.get_appearance_open(),
+                    "settings_sidebar_switches_page",
+                )?;
+                crate::interaction_probe::click(app, 100.0, 185.0);
+                self.check(app.get_settings_tab() == 2, "settings_sidebar_search_page")?;
+                crate::interaction_probe::click(app, 100.0, 227.0);
+                self.check(app.get_settings_tab() == 3, "settings_sidebar_index_page")?;
+                crate::interaction_probe::click(app, 100.0, 269.0);
+                self.check(app.get_settings_tab() == 4, "settings_sidebar_update_page")?;
+                crate::interaction_probe::click(app, 100.0, 101.0);
+                self.check(app.get_settings_tab() == 0, "settings_sidebar_general_page")?;
+                let startup = app.get_settings_draft().startup;
+                crate::interaction_probe::click(app, 400.0, 136.0);
+                self.check(
+                    app.get_settings_draft().startup != startup,
+                    "settings_toggle_row_flips_once",
+                )?;
+                crate::interaction_probe::click(app, 400.0, 136.0);
+                self.check(
+                    app.get_settings_draft().startup == startup,
+                    "settings_toggle_row_can_flip_back",
+                )?;
+                crate::interaction_probe::click(app, 100.0, 143.0);
+                crate::interaction_probe::click(app, 100.0, 158.0);
+                self.check(
+                    app.get_settings_tab() == 1 && app.get_settings_draft().theme == 0,
+                    "settings_theme_card_updates_draft",
+                )?;
+                crate::interaction_probe::click(app, 100.0, 101.0);
                 self.picture(app, "settings-light.png".into())?;
                 app.set_dark_theme(true);
                 self.stage.set(11);

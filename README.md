@@ -24,7 +24,7 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 
 原生界面与业务逻辑运行在同一个进程内，设置、应用索引和使用记录保存在本机。支持列表与网格渲染、浅色与深色主题，软件界面为简体中文；本页为主要文档，同时提供 [English README](README.en.md)。
 
-> **v0.14.1** 重新设计设置页，移除备份与空格启动等旧选项，并将主题、应用行为、搜索索引和版本更新整合到单页。安装包暂未签名。 [v0.14.1 版本说明](docs/releases/0.14.1.md)
+> **v0.14.2 测试构建** 设置页改为左侧分类导航，按常规、外观、搜索与文件、应用索引、更新与关于分组。本轮只生成测试包；[v0.14.1 本地正式包](docs/releases/0.14.1.md)仍使用旧设置页。
 
 ## 界面预览
 
@@ -73,7 +73,7 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 
 **0.11.0 新增功能**
 
-- **Everything 文件搜索**：在设置 → 搜索与索引启用并保存后，输入查询即可同时搜索应用和文件；按 `Tab` 在全部/应用/文件中切换，全部结果先列应用。支持名称、路径和 Everything 语法，以及打开、定位、复制路径和分页；文件结果按完整文件名、前缀、后缀和包含关系排序。默认关闭，需自行安装并运行 Everything 默认实例；见[使用说明](docs/user-guide.md#everything-文件搜索)。
+- **Everything 文件搜索**：在设置 → 搜索与文件启用并保存后，输入查询即可同时搜索应用和文件；按 `Tab` 在全部/应用/文件中切换，全部结果先列应用。支持名称、路径和 Everything 语法，以及打开、定位、复制路径和分页；文件结果按完整文件名、前缀、后缀和包含关系排序。默认关闭，需自行安装并运行 Everything 默认实例；见[使用说明](docs/user-guide.md#everything-文件搜索)。
 
 ## 下载与安装
 
@@ -102,12 +102,12 @@ Velo 是一款面向 **Windows 10 / 11 x64** 的中文应用启动器，使用 *
 
 常用操作：
 
-- **显示 / 隐藏**：`Ctrl+Space`，可在设置 → 应用行为中重新录制。
+- **显示 / 隐藏**：`Ctrl+Space`，可在设置 → 常规中重新录制。
 - **选择结果**：`↑` / `↓`；首页与网格也支持 `←` / `→`。
 - **启动选中项**：`Enter`。
 - **清空 / 返回 / 隐藏**：`Esc`，按当前页面和输入状态逐级处理。
 - **候选项菜单**：右键或 `Shift+F10`。
-- **设置**：`Ctrl+,` 或齿轮按钮；设置页统一管理外观、应用行为、搜索索引和版本更新。
+- **设置**：`Ctrl+,` 或齿轮按钮；设置页使用左侧分类导航，统一管理常规、外观、搜索与文件、应用索引和更新与关于。
 - **完全退出**：通知区域的 Velo 托盘图标 → 右键 → 退出。
 
 输入 `visual studio` 等带空格的查询时，空格始终用于输入。输入法合成期间，确认、空格、方向键和 `Esc` 优先交给输入法。
@@ -192,4 +192,4 @@ Velo 专注于 Windows 本地应用搜索与启动，尚未提供插件或云同
 
 Velo 采用 [MIT License](LICENSE)，第三方依赖遵循各自条款。
 
-界面使用 [Slint](https://slint.dev/)（Royalty-free 2.0）和 [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)（MIT）。设置 → 版本与更新保留实际 `AboutSlint` 与第三方许可入口；完整许可随安装器和许可包分发。静态图标来源见[资源说明](ui/assets/README.md)，完整依赖许可见 [licenses/](licenses/)。
+界面使用 [Slint](https://slint.dev/)（Royalty-free 2.0）和 [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)（MIT）。设置 → 更新与关于保留实际 `AboutSlint` 与第三方许可入口；完整许可随安装器和许可包分发。静态图标来源见[资源说明](ui/assets/README.md)，完整依赖许可见 [licenses/](licenses/)。

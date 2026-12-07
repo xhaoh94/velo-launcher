@@ -86,7 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else if step.get() % 3 == 1 {
                 fixture::settle(&app, scene);
             } else {
-                if scene == "settings-6-bottom"
+                if scene == "settings-4-bottom"
                     && (!app.get_licenses_expanded() || app.get_settings_scroll_y() >= 0.0)
                 {
                     eprintln!("event=visual_capture_failed reason=license_bottom_state");

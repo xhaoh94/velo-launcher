@@ -27,7 +27,7 @@ rustup toolchain install 1.99.1-x86_64-pc-windows-msvc --profile minimal --compo
 ./scripts/verify-rust.ps1 -Renderer Software -SkipChecks
 ```
 
-预览用 **Ctrl+Alt+K** 呼出，数据保存在 `.dev-data/manual-preview/`，不会接触正式 `%LOCALAPPDATA%\Velo`。从托盘退出预览后再重新构建。`run-preview.ps1` 使用 `target/previews/<renderer>/` 的副本，避免锁定构建产物。Everything 默认关闭；测试前运行 Everything，并在设置 → 搜索与索引中启用、保存后搜索；默认选中“全部”，使用 Tab 或结果顶部筛选切换全部/应用/文件。
+预览用 **Ctrl+Alt+K** 呼出，数据保存在 `.dev-data/manual-preview/`，不会接触正式 `%LOCALAPPDATA%\Velo`。从托盘退出预览后再重新构建。`run-preview.ps1` 使用 `target/previews/<renderer>/` 的副本，避免锁定构建产物。Everything 默认关闭；测试前运行 Everything，并在设置 → 搜索与文件中启用、保存后搜索；默认选中“全部”，使用 Tab 或结果顶部筛选切换全部/应用/文件。
 
 ```powershell
 # 替代渲染器

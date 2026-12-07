@@ -1,6 +1,6 @@
 import { AboutSlint } from "std-widgets.slint";
 import { ActionButton, ContentScroll, Glyph, SurfaceBackground, Theme } from "components.slint";
-import { LicenseEntry, SettingActionRow, SettingField, SettingHint, SettingSectionHeader, SettingSegment, SettingToggleRow } from "settings-controls.slint";
+import { LicenseEntry, SettingActionRow, SettingField, SettingGroupLabel, SettingHint, SettingNavItem, SettingToggleRow, ThemeOptionCard } from "settings-controls.slint";
 export { LicenseEntry } from "settings-controls.slint";
 
 export struct SettingsDraft {
@@ -14,6 +14,7 @@ export component SettingsPanel inherits FocusScope {
     in-out property <SettingsDraft> draft;
     in-out property <string> hotkey;
     in property <[string]> hotkey-keys;
+    // 0 = 常规, 1 = 外观, 2 = 搜索与文件, 3 = 应用索引, 4 = 更新与关于.
     in-out property <int> tab: 0;
     in-out property <length> scroll-y <=> body.content-y;
     in property <string> current-hotkey;
@@ -37,238 +38,484 @@ export component SettingsPanel inherits FocusScope {
     in property <int> update-progress;
     in property <bool> update-progress-visible;
     in property <string> update-progress-detail;
+
+    private property <int> page: root.tab < 0 ? 0 : root.tab > 4 ? 4 : root.tab;
     private property <bool> licenses-open: false;
     private property <int> theme-choice: root.draft.theme == 0 ? 0 : root.draft.theme == 2 ? 1 : 2;
-    private property <length> license-height: root.licenses-open ? root.licenses.length * 124px + 170px : 0px;
+    private property <length> body-height: max(1px, root.height - 128px);
+    private property <length> license-height: root.licenses-open ? root.licenses.length * 116px + 186px : 0px;
+    private property <length> update-card-height:
+        root.update-progress-visible
+            ? (root.update-notes != "" ? 238px : 176px)
+            : (root.update-notes != "" ? 216px : 144px);
+    private property <length> page-height:
+        root.page == 0 ? 336px :
+        root.page == 1 ? 252px :
+        root.page == 2 ? 382px :
+        root.page == 3 ? 320px :
+        302px + root.update-card-height + (root.licenses-open ? 8px + root.license-height : 0px);
     private property <bool> can-save: root.enabled && !root.busy && !root.recording && !root.update-busy;
+    private property <length> index-column-width: (root.width - 264px) / 2;
     out property <bool> licenses-expanded: root.licenses-open;
-    callback close(); callback save(); callback record(bool); callback manage();
+
+    callback close();
+    callback save();
+    callback record(bool);
+    callback manage();
     callback choose-everything();
-    callback refresh(); callback check-update(); callback install-update(); callback drag();
-    focus-on-click: false; focus-on-tab-navigation: false;
+    callback refresh();
+    callback check-update();
+    callback install-update();
+    callback drag();
+
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    key-pressed(event) => {
+        if event.text == Key.Escape && !root.recording {
+            root.close();
+            return accept;
+        }
+        return reject;
+    }
+    changed tab => { root.scroll-y = 0px; }
     public function focus-panel() { root.focus(); }
     public function show-licenses(open: bool) { root.licenses-open = open; }
     public function control-bounds() -> [ControlBounds] {
         return [
-            {name: "header", x: 0, y: 0, width: root.width / 1px, height: header.height / 1px},
-            {name: "body", x: body.x / 1px, y: body.y / 1px, width: body.width / 1px, height: body.height / 1px},
-            {name: "cancel", x: cancel.x / 1px, y: (actions.y + cancel.y) / 1px, width: cancel.width / 1px, height: cancel.height / 1px},
-            {name: "save", x: save.x / 1px, y: (actions.y + save.y) / 1px, width: save.width / 1px, height: save.height / 1px}
+            {name: "header", x: 0, y: 0, width: root.width / 1px, height: 64},
+            {name: "body", x: 188, y: 64, width: max(0px, root.width - 188px) / 1px, height: root.body-height / 1px},
+            {name: "cancel", x: (actions.x + cancel.x) / 1px, y: (actions.y + cancel.y) / 1px, width: cancel.width / 1px, height: cancel.height / 1px},
+            {name: "save", x: (actions.x + save.x) / 1px, y: (actions.y + save.y) / 1px, width: save.width / 1px, height: save.height / 1px}
         ];
     }
-    SurfaceBackground { width: parent.width; height: parent.height; }
-    TouchArea { enabled: root.enabled; }
 
-    header := Rectangle {
-        x: 0px; y: 0px; width: parent.width; height: 96px; background: transparent;
-        TouchArea { enabled: root.enabled; pointer-event(event) => { if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { root.drag(); } } }
+    SurfaceBackground { width: parent.width; height: parent.height; }
+
+    // Persistent category rail. Five top-level groups stay visible instead of
+    // turning preferences into a 1600 px page.
+    sidebar := Rectangle {
+        x: 0px; y: 0px;
+        width: 188px; height: parent.height;
+        background: Theme.surface;
+        Rectangle { x: parent.width - 1px; y: 0px; width: 1px; height: parent.height; background: Theme.border; }
+
         Rectangle {
-            x: 24px; y: 26px; width: 40px; height: 40px; border-radius: 11px;
-            background: Theme.selected; border-width: 1px; border-color: Theme.accent-line;
-            Glyph { x: 9px; y: 9px; width: 22px; height: 22px; icon-key: "settings"; colorize: Theme.accent; }
+            x: 0px; y: 0px; width: parent.width; height: 64px; background: transparent;
+            TouchArea { pointer-event(event) => { if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { root.drag(); } } }
+            Rectangle {
+                x: 18px; y: 18px; width: 28px; height: 28px; border-radius: 8px;
+                background: Theme.selected; border-width: 1px; border-color: Theme.accent-line;
+                Glyph { x: 6px; y: 6px; width: 16px; height: 16px; icon-key: "settings"; colorize: Theme.accent; }
+            }
+            Text { x: 54px; y: 15px; width: parent.width - 66px; height: 20px; text: "Velo"; color: Theme.fg; font-size: 15px; font-weight: 700; }
+            Text { x: 54px; y: 34px; width: parent.width - 66px; height: 16px; text: "设置"; color: Theme.muted; font-size: 11px; }
         }
-        Text { x: 78px; y: 26px; width: parent.width - 170px; height: 27px; text: "通用设置"; color: Theme.fg; font-size: 20px; font-weight: 700; }
-        Text { x: 78px; y: 53px; width: parent.width - 170px; height: 18px; text: "管理外观、应用行为与搜索偏好"; color: Theme.muted; font-size: 11px; }
+
+        SettingNavItem {
+            x: 12px; y: 82px; width: parent.width - 24px;
+            title: "常规"; icon-key: "settings"; active: root.page == 0;
+            activated => { root.tab = 0; }
+        }
+        SettingNavItem {
+            x: 12px; y: 124px; width: parent.width - 24px;
+            title: "外观"; icon-key: "image"; active: root.page == 1;
+            activated => { root.tab = 1; }
+        }
+        SettingNavItem {
+            x: 12px; y: 166px; width: parent.width - 24px;
+            title: "搜索与文件"; icon-key: "search"; active: root.page == 2;
+            activated => { root.tab = 2; }
+        }
+        SettingNavItem {
+            x: 12px; y: 208px; width: parent.width - 24px;
+            title: "应用索引"; icon-key: "folder"; active: root.page == 3;
+            activated => { root.tab = 3; }
+        }
+        SettingNavItem {
+            x: 12px; y: 250px; width: parent.width - 24px;
+            title: "更新与关于"; icon-key: "download"; active: root.page == 4;
+            activated => { root.tab = 4; }
+        }
+
+        Rectangle { x: 18px; y: parent.height - 52px; width: parent.width - 36px; height: 1px; background: Theme.border; }
+        Text { x: 18px; y: parent.height - 38px; width: parent.width - 36px; height: 15px; text: "Velo " + root.product-version; color: Theme.muted; font-size: 10px; }
+        Text { x: 18px; y: parent.height - 22px; width: parent.width - 36px; height: 14px; text: "设置保存在本机"; color: Theme.muted; font-size: 10px; }
+    }
+
+    // The page title and close affordance belong to the content pane, not to
+    // the navigation rail.
+    Rectangle {
+        x: 188px; y: 0px;
+        width: parent.width - 188px; height: 64px;
+        background: Theme.bg;
+        TouchArea { pointer-event(event) => { if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { root.drag(); } } }
+        Text {
+            x: 28px; y: 13px; width: parent.width - 116px; height: 24px;
+            text: root.page == 0 ? "常规" : root.page == 1 ? "外观" : root.page == 2 ? "搜索与文件" : root.page == 3 ? "应用索引" : "更新与关于";
+            color: Theme.fg; font-size: 19px; font-weight: 700;
+        }
+        Text {
+            x: 28px; y: 39px; width: parent.width - 116px; height: 16px;
+            text: root.page == 0 ? "启动、窗口行为与全局快捷键" : root.page == 1 ? "选择 Velo 的界面明暗模式" : root.page == 2 ? "匹配方式、历史排序与 Everything 文件搜索" : root.page == 3 ? "扫描范围、自定义目录与索引维护" : "软件更新、版本信息与开源许可";
+            color: Theme.muted; font-size: 11px; overflow: elide;
+        }
         close-button := Rectangle {
-            x: parent.width - 58px; y: 27px; width: 34px; height: 34px; border-radius: 8px;
+            x: parent.width - 46px; y: 16px; width: 30px; height: 30px; border-radius: 7px;
             background: close-touch.has-hover ? Theme.hover : transparent;
             border-width: 1px; border-color: close-touch.has-hover ? Theme.border : transparent;
-            Text { text: "×"; width: parent.width; height: parent.height; color: Theme.muted; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+            Text { text: "×"; width: parent.width; height: parent.height; color: Theme.muted; font-size: 20px; horizontal-alignment: center; vertical-alignment: center; }
             close-touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.close(); } }
             accessible-role: button; accessible-label: "关闭设置";
         }
+        Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
     }
 
     body := ContentScroll {
-        enabled: root.enabled; x: 0px; y: 96px; width: parent.width; height: max(1px, parent.height - 172px);
-        reserve-scrollbar: true;
-        content-height: version-card.y + version-card.height + 24px;
+        enabled: root.enabled;
+        x: 188px; y: 64px;
+        width: parent.width - 188px;
+        height: root.body-height;
+        // The scrollbar lives in the right gutter, so pages keep a stable
+        // content width whether or not they overflow.
+        reserve-scrollbar: false;
+        content-height: max(root.body-height, root.page-height);
         content := Rectangle {
-            x: 0px; y: 0px; width: body.visible-width; height: body.content-height; background: transparent;
+            x: 0px; y: 0px;
+            width: body.width; height: body.content-height;
+            background: transparent;
 
-            SettingSectionHeader {
-                x: 24px; y: 20px; width: parent.width - 48px;
-                icon-key: "image"; title: "外观"; subtitle: "选择 Velo 的界面明暗模式";
-            }
-            appearance-card := Rectangle {
-                x: 24px; y: 68px; width: parent.width - 48px; height: 84px;
-                border-radius: 10px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
-                Text { x: 16px; y: 16px; width: parent.width - 260px; height: 20px; text: "外观主题"; color: Theme.fg; font-size: 14px; font-weight: 600; }
-                Text { x: 16px; y: 40px; width: parent.width - 260px; height: 18px; text: "跟随系统时会随 Windows 明暗模式自动切换"; color: Theme.muted; font-size: 11px; overflow: elide; }
-                theme-segment := SettingSegment {
-                    x: parent.width - 244px; y: 26px; width: 228px;
-                    options: ["跟随系统", "深色", "浅色"]; current-index: root.theme-choice;
-                    changed(index) => { root.draft.theme = index == 0 ? 0 : index == 1 ? 2 : 1; }
+            // ── 常规 ─────────────────────────────────────────────────────
+            Rectangle {
+                visible: root.page == 0;
+                x: 0px; y: 0px; width: parent.width; height: root.page-height;
+                SettingGroupLabel { x: 28px; y: 20px; width: parent.width - 56px; text: "启动与窗口"; }
+                Rectangle {
+                    x: 28px; y: 44px; width: parent.width - 56px; height: 112px;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
+                    SettingToggleRow {
+                        x: 0px; y: 0px; width: parent.width;
+                        title: "登录 Windows 时启动 Velo";
+                        subtitle: root.portable-distribution ? "免安装版请从解压目录手动启动" : "登录后在后台等待快捷键";
+                        checked <=> root.draft.startup;
+                        enabled: root.enabled && !root.portable-distribution;
+                    }
+                    Rectangle { x: 16px; y: 55px; width: parent.width - 32px; height: 1px; background: Theme.border; }
+                    SettingToggleRow {
+                        x: 0px; y: 56px; width: parent.width;
+                        title: "全屏时禁止快捷键呼出";
+                        subtitle: "前台应用全屏时不打断，可通过托盘打开 Velo";
+                        checked <=> root.draft.fullscreen;
+                        enabled: root.enabled;
+                    }
+                }
+
+                SettingGroupLabel { x: 28px; y: 176px; width: parent.width - 56px; text: "全局快捷键"; }
+                Rectangle {
+                    x: 28px; y: 200px; width: parent.width - 56px; height: 112px;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
+                    Text { x: 16px; y: 14px; width: parent.width - 260px; height: 18px; text: "呼出快捷键"; color: Theme.fg; font-size: 13px; font-weight: 600; }
+                    Text { x: 16px; y: 33px; width: parent.width - 260px; height: 16px; text: "点击更改后按下组合键"; color: Theme.muted; font-size: 11px; overflow: elide; }
+                    Rectangle {
+                        x: parent.width - 236px; y: 15px; width: 154px; height: 30px;
+                        border-radius: 6px; border-width: 1px; border-color: Theme.border; background: Theme.field;
+                        Text {
+                            width: parent.width; height: parent.height;
+                            text: root.recording ? "录制中…" : (root.current-hotkey == "" ? "未设置" : root.current-hotkey);
+                            color: root.recording ? Theme.accent : Theme.fg;
+                            font-size: 11px; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                        }
+                    }
+                    ActionButton {
+                        x: parent.width - 72px; y: 15px; width: 56px; height: 30px;
+                        text: root.recording ? "取消" : "更改"; text-size: 11px;
+                        enabled: root.enabled && !root.busy && !root.update-busy;
+                        activated => { root.record(!root.recording); }
+                    }
+                    SettingHint {
+                        x: 16px; y: 66px; width: parent.width - 32px; height: 34px;
+                        text: root.hotkey-error != "" ? root.hotkey-error : "支持 Ctrl、Alt、Shift、Win 配合字母、数字、Space、Enter、Tab 或 F1–F24。";
+                        color: root.hotkey-error != "" ? Theme.danger-ink : Theme.muted;
+                    }
                 }
             }
 
-            SettingSectionHeader {
-                x: 24px; y: 176px; width: parent.width - 48px;
-                icon-key: "apps"; title: "应用行为"; subtitle: "窗口行为、启动方式与全局快捷键";
-            }
-            behavior-card := Rectangle {
-                x: 24px; y: 224px; width: parent.width - 48px; height: 236px;
-                border-radius: 10px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
-                SettingToggleRow {
-                    x: 0px; y: 0px; width: parent.width; icon-key: "power"; title: "登录 Windows 时启动 Velo";
-                    subtitle: root.portable-distribution ? "免安装版请从解压目录手动启动" : "登录后在后台等待快捷键";
-                    checked <=> root.draft.startup; enabled: root.enabled && !root.portable-distribution;
+            // ── 外观 ─────────────────────────────────────────────────────
+            Rectangle {
+                visible: root.page == 1;
+                x: 0px; y: 0px; width: parent.width; height: root.page-height;
+                SettingGroupLabel { x: 28px; y: 20px; width: parent.width - 56px; text: "主题"; }
+                ThemeOptionCard {
+                    x: 28px; y: 44px; width: (parent.width - 80px) / 3;
+                    theme-index: 0; title: "跟随系统"; subtitle: "随 Windows 自动切换";
+                    selected: root.draft.theme == 0;
+                    chosen => { root.draft.theme = 0; }
                 }
-                Rectangle { x: 16px; y: 66px; width: parent.width - 32px; height: 1px; background: Theme.border; }
-                SettingToggleRow {
-                    x: 0px; y: 67px; width: parent.width; icon-key: "monitor"; title: "全屏时禁止快捷键呼出";
-                    subtitle: "前台应用全屏时不打断，可通过托盘打开 Velo";
-                    checked <=> root.draft.fullscreen; enabled: root.enabled;
+                ThemeOptionCard {
+                    x: 28px + (parent.width - 80px) / 3 + 12px; y: 44px; width: (parent.width - 80px) / 3;
+                    theme-index: 1; title: "深色"; subtitle: "炭灰底色，银灰强调";
+                    selected: root.draft.theme == 2;
+                    chosen => { root.draft.theme = 2; }
                 }
-                Rectangle { x: 16px; y: 133px; width: parent.width - 32px; height: 1px; background: Theme.border; }
-                SettingActionRow {
-                    x: 0px; y: 134px; width: parent.width; icon-key: "keyboard"; title: "快捷键";
-                    subtitle: root.recording ? "按下组合键；Esc 取消" : "全局呼出 Velo";
-                    value: root.recording ? "录制中…" : root.current-hotkey;
-                    activated => { root.record(!root.recording); }
+                ThemeOptionCard {
+                    x: parent.width - 28px - (parent.width - 80px) / 3; y: 44px; width: (parent.width - 80px) / 3;
+                    theme-index: 2; title: "浅色"; subtitle: "Windows 蓝，轻盈层次";
+                    selected: root.draft.theme == 1;
+                    chosen => { root.draft.theme = 1; }
                 }
                 SettingHint {
-                    x: 64px; y: 200px; width: parent.width - 80px; height: 26px;
-                    text: root.hotkey-error != "" ? root.hotkey-error : "支持 Ctrl、Alt、Shift、Win 配合字母、数字、Space、Enter、Tab 或 F1–F24。";
+                    x: 28px; y: 188px; width: parent.width - 56px; height: 34px;
+                    text: "跟随系统会使用 Windows 应用的明暗模式。更改在点击“保存设置”后生效。";
                 }
             }
 
-            SettingSectionHeader {
-                x: 24px; y: 488px; width: parent.width - 48px;
-                icon-key: "search"; title: "搜索与索引"; subtitle: "匹配规则、文件搜索与应用来源";
-            }
-            search-card := Rectangle {
-                x: 24px; y: 536px; width: parent.width - 48px; height: 700px;
-                border-radius: 10px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
-                SettingToggleRow {
-                    x: 0px; y: 0px; width: parent.width; icon-key: "search"; title: "模糊搜索与单字拼写容错";
-                    subtitle: "输入不完整或少量错字时仍尝试匹配";
-                    checked <=> root.draft.fuzzy; enabled: root.enabled;
+            // ── 搜索与文件 ───────────────────────────────────────────────
+            Rectangle {
+                visible: root.page == 2;
+                x: 0px; y: 0px; width: parent.width; height: root.page-height;
+                SettingGroupLabel { x: 28px; y: 20px; width: parent.width - 56px; text: "搜索匹配"; }
+                Rectangle {
+                    x: 28px; y: 44px; width: parent.width - 56px; height: 112px;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
+                    SettingToggleRow {
+                        x: 0px; y: 0px; width: parent.width;
+                        title: "模糊搜索与单字拼写容错";
+                        subtitle: "输入不完整或少量错字时仍尝试匹配";
+                        checked <=> root.draft.fuzzy;
+                        enabled: root.enabled;
+                    }
+                    Rectangle { x: 16px; y: 55px; width: parent.width - 32px; height: 1px; background: Theme.border; }
+                    Text { x: 16px; y: 65px; width: parent.width - 126px; height: 18px; text: "历史权重"; color: Theme.fg; font-size: 13px; font-weight: 600; }
+                    Text { x: 16px; y: 85px; width: parent.width - 126px; height: 16px; text: "0 关闭历史加权，1 为默认值"; color: Theme.muted; font-size: 11px; overflow: elide; }
+                    SettingField {
+                        x: parent.width - 100px; y: 68px; width: 84px; height: 32px;
+                        text <=> root.draft.weight; label: "历史权重"; numeric: true; placeholder: "1.0";
+                    }
                 }
-                Rectangle { x: 16px; y: 66px; width: parent.width - 32px; height: 1px; background: Theme.border; }
-                Text { x: 16px; y: 80px; width: parent.width - 32px; height: 18px; text: "历史权重"; color: Theme.fg; font-size: 12px; }
-                SettingField {
-                    x: 16px; y: 102px; width: 150px; height: 37px;
-                    text <=> root.draft.weight; label: "历史权重";
+
+                SettingGroupLabel { x: 28px; y: 176px; width: parent.width - 56px; text: "文件搜索"; }
+                Rectangle {
+                    x: 28px; y: 200px; width: parent.width - 56px; height: 158px;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
+                    SettingToggleRow {
+                        x: 0px; y: 0px; width: parent.width;
+                        title: "启用 Everything";
+                        subtitle: "同时搜索本机文件；需要安装并运行 Everything";
+                        checked <=> root.draft.everything;
+                        enabled: root.enabled;
+                    }
+                    Rectangle { x: 16px; y: 55px; width: parent.width - 32px; height: 1px; background: Theme.border; }
+                    Text { x: 16px; y: 67px; width: parent.width - 32px; height: 16px; text: "Everything 程序路径（留空自动查找）"; color: Theme.fg; font-size: 11px; }
+                    SettingField {
+                        x: 16px; y: 89px; width: parent.width - 124px; height: 34px;
+                        text <=> root.draft.everything-executable; label: "Everything 程序路径";
+                        placeholder: "自动查找已安装的 Everything";
+                    }
+                    ActionButton {
+                        x: parent.width - 100px; y: 89px; width: 84px; height: 34px;
+                        text: "选择…"; text-size: 11px;
+                        enabled: root.enabled; activated => { root.choose-everything(); }
+                    }
+                    SettingHint { x: 16px; y: 131px; width: parent.width - 32px; height: 18px; text: "保存后生效；Velo 不会在后台自动启动 Everything。"; }
                 }
-                SettingHint { x: 180px; y: 110px; width: parent.width - 196px; height: 24px; text: "0 表示关闭历史加权，1 为默认值。"; }
-                Rectangle { x: 16px; y: 174px; width: parent.width - 32px; height: 1px; background: Theme.border; }
-                SettingToggleRow {
-                    x: 0px; y: 176px; width: parent.width; icon-key: "folder"; title: "启用 Everything";
-                    subtitle: "同时搜索本机文件；需要安装并运行 Everything";
-                    checked <=> root.draft.everything; enabled: root.enabled;
-                }
-                Rectangle { x: 16px; y: 242px; width: parent.width - 32px; height: 1px; background: Theme.border; }
-                Text { x: 16px; y: 256px; width: parent.width - 32px; height: 18px; text: "Everything 程序路径（可留空自动查找）"; color: Theme.fg; font-size: 12px; }
-                SettingField {
-                    x: 16px; y: 278px; width: parent.width - 124px; height: 37px;
-                    text <=> root.draft.everything-executable; placeholder: "自动查找已安装的 Everything"; label: "Everything 程序路径";
-                }
-                ActionButton {
-                    x: parent.width - 100px; y: 278px; width: 84px; height: 37px; text: "选择…"; text-size: 13px;
-                    enabled: root.enabled; activated => { root.choose-everything(); }
-                }
-                SettingHint { x: 16px; y: 320px; width: parent.width - 32px; height: 24px; text: "保存后生效；Everything 独立运行，其内存由程序自身管理。"; }
-                Rectangle { x: 16px; y: 347px; width: parent.width - 32px; height: 1px; background: Theme.border; }
-                SettingToggleRow {
-                    x: 0px; y: 349px; width: parent.width; icon-key: "folder"; title: "同时扫描 Program Files";
-                    subtitle: "额外扫描 Program Files 和 Program Files (x86)";
-                    checked <=> root.draft.program-files; enabled: root.enabled;
-                }
-                SettingToggleRow {
-                    x: 0px; y: 416px; width: parent.width; icon-key: "settings"; title: "隐藏卸载、帮助、更新等辅助项";
-                    subtitle: "关闭后恢复完整扫描与全部条目";
-                    checked <=> root.draft.noise; enabled: root.enabled;
-                }
-                Rectangle { x: 16px; y: 482px; width: parent.width - 32px; height: 1px; background: Theme.border; }
-                Text { x: 16px; y: 496px; width: parent.width - 32px; height: 18px; text: "自定义索引目录（每行一个绝对路径）"; color: Theme.fg; font-size: 12px; }
-                SettingField {
-                    x: 16px; y: 518px; width: parent.width - 32px; height: 64px; multiline: true;
-                    text <=> root.draft.directories; placeholder: "例如 D:/Apps"; label: "自定义索引目录";
-                }
-                Text { x: 16px; y: 594px; width: parent.width - 32px; height: 18px; text: "后台刷新间隔（分钟）"; color: Theme.fg; font-size: 12px; }
-                SettingField {
-                    x: 16px; y: 616px; width: 150px; height: 37px; numeric: true;
-                    text <=> root.draft.refresh; label: "后台刷新间隔";
-                }
-                ActionButton {
-                    x: 180px; y: 616px; width: 142px; height: 37px; text: root.scanning ? "正在刷新…" : "立即刷新索引"; text-size: 13px;
-                    enabled: root.enabled && !root.scanning; activated => { root.refresh(); }
-                }
-                ActionButton {
-                    x: 16px; y: 660px; width: 132px; height: 32px; text: "管理自定义项目"; text-size: 12px;
-                    enabled: root.enabled; activated => { root.manage(); }
-                }
-                SettingHint { x: 160px; y: 664px; width: parent.width - 176px; height: 24px; text: root.count + " 个应用 · " + root.scan-status; }
             }
 
-            SettingSectionHeader {
-                x: 24px; y: 1260px; width: parent.width - 48px;
-                icon-key: "download"; title: "版本与更新"; subtitle: "更新检查、版本信息与开源许可";
+            // ── 应用索引 ─────────────────────────────────────────────────
+            Rectangle {
+                visible: root.page == 3;
+                x: 0px; y: 0px; width: parent.width; height: root.page-height;
+                SettingGroupLabel { x: 28px; y: 20px; width: root.index-column-width; text: "扫描范围"; }
+                Rectangle {
+                    x: 28px; y: 44px; width: root.index-column-width; height: 112px;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
+                    SettingToggleRow {
+                        x: 0px; y: 0px; width: parent.width;
+                        title: "同时扫描 Program Files";
+                        subtitle: "Program Files 与 (x86)";
+                        checked <=> root.draft.program-files;
+                        enabled: root.enabled;
+                    }
+                    Rectangle { x: 16px; y: 55px; width: parent.width - 32px; height: 1px; background: Theme.border; }
+                    SettingToggleRow {
+                        x: 0px; y: 56px; width: parent.width;
+                        title: "隐藏辅助项";
+                        subtitle: "卸载、帮助、更新等入口";
+                        checked <=> root.draft.noise;
+                        enabled: root.enabled;
+                    }
+                }
+
+                SettingGroupLabel { x: 28px; y: 176px; width: root.index-column-width; text: "索引维护"; }
+                Rectangle {
+                    x: 28px; y: 200px; width: root.index-column-width; height: 112px;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
+                    Text { x: 16px; y: 13px; width: parent.width - 126px; height: 18px; text: "后台刷新间隔"; color: Theme.fg; font-size: 13px; font-weight: 600; }
+                    Text { x: 16px; y: 33px; width: parent.width - 126px; height: 16px; text: "1–1440 分钟"; color: Theme.muted; font-size: 11px; }
+                    SettingField {
+                        x: parent.width - 96px; y: 11px; width: 56px; height: 32px;
+                        text <=> root.draft.refresh; label: "后台刷新间隔"; numeric: true; placeholder: "30";
+                    }
+                    Text { x: parent.width - 36px; y: 13px; width: 28px; height: 18px; text: "分钟"; color: Theme.muted; font-size: 11px; }
+                    ActionButton {
+                        x: 16px; y: 69px; width: 92px; height: 30px;
+                        text: root.scanning ? "正在刷新…" : "立即刷新"; text-size: 11px;
+                        enabled: root.enabled && !root.scanning; activated => { root.refresh(); }
+                    }
+                    Text {
+                        x: 116px; y: 73px; width: parent.width - 128px; height: 16px;
+                        text: root.scanning ? "正在扫描…" : root.scan-status;
+                        color: Theme.muted; font-size: 10px; overflow: elide;
+                    }
+                }
+
+                SettingGroupLabel { x: parent.width - 28px - root.index-column-width; y: 20px; width: root.index-column-width; text: "自定义目录"; }
+                Rectangle {
+                    x: parent.width - 28px - root.index-column-width; y: 44px; width: root.index-column-width; height: 188px;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
+                    Text { x: 16px; y: 13px; width: parent.width - 32px; height: 18px; text: "自定义索引目录"; color: Theme.fg; font-size: 13px; font-weight: 600; }
+                    Text { x: 16px; y: 33px; width: parent.width - 32px; height: 16px; text: "每行一个绝对路径"; color: Theme.muted; font-size: 11px; }
+                    SettingField {
+                        x: 16px; y: 54px; width: parent.width - 32px; height: 78px;
+                        text <=> root.draft.directories; label: "自定义索引目录";
+                        multiline: true; placeholder: "例如 D:/Apps";
+                    }
+                    ActionButton {
+                        x: 16px; y: 146px; width: 132px; height: 30px;
+                        text: "管理自定义项目"; text-size: 11px;
+                        enabled: root.enabled; activated => { root.manage(); }
+                    }
+                    Text {
+                        x: 158px; y: 152px; width: parent.width - 174px; height: 16px;
+                        text: "导入 .exe、.lnk 或文件夹"; color: Theme.muted; font-size: 10px; horizontal-alignment: right;
+                    }
+                }
             }
-            version-card := Rectangle {
-                x: 24px; y: 1308px; width: parent.width - 48px; height: 320px + root.license-height;
-                border-radius: 10px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
-                Text { x: 16px; y: 17px; width: parent.width - 180px; height: 20px; text: "Velo " + root.product-version; color: Theme.fg; font-size: 15px; font-weight: 600; }
-                Text { x: 16px; y: 40px; width: parent.width - 180px; height: 17px; text: root.renderer; color: Theme.muted; font-size: 11px; overflow: elide; }
-                ActionButton {
-                    x: parent.width - 132px; y: 16px; width: 116px; height: 34px;
-                    text: root.update-busy ? "更新处理中…" : "检查更新"; text-size: 13px;
-                    enabled: root.enabled && !root.update-busy && !root.busy; activated => { root.check-update(); }
+
+            // ── 更新与关于 ───────────────────────────────────────────────
+            Rectangle {
+                visible: root.page == 4;
+                x: 0px; y: 0px; width: parent.width; height: root.page-height;
+                SettingGroupLabel { x: 28px; y: 20px; width: parent.width - 56px; text: "软件更新"; }
+                Rectangle {
+                    x: 28px; y: 44px; width: parent.width - 56px; height: root.update-card-height;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
+                    SettingToggleRow {
+                        x: 0px; y: 0px; width: parent.width;
+                        title: "启动后自动检查更新";
+                        subtitle: "自动提示新版本，不后台下载或替换程序";
+                        checked <=> root.draft.updates;
+                        enabled: root.enabled;
+                    }
+                    Rectangle { x: 16px; y: 55px; width: parent.width - 32px; height: 1px; background: Theme.border; }
+                    Text {
+                        x: 16px; y: 66px; width: parent.width - 240px; height: 18px;
+                        text: "Velo " + root.product-version; color: Theme.fg; font-size: 13px; font-weight: 600;
+                    }
+                    ActionButton {
+                        x: parent.width - 116px; y: 62px; width: 100px; height: 30px;
+                        text: root.update-busy ? "处理中…" : "检查更新"; text-size: 11px;
+                        enabled: root.enabled && !root.update-busy && !root.busy;
+                        activated => { root.check-update(); }
+                    }
+                    if root.update-available: ActionButton {
+                        x: parent.width - 228px; y: 62px; width: 100px; height: 30px;
+                        text: "下载并安装"; text-size: 11px; primary: true;
+                        enabled: root.enabled && !root.update-busy && !root.busy && !root.recording;
+                        activated => { root.install-update(); }
+                    }
+                    Text {
+                        x: 16px; y: 90px; width: parent.width - 32px; height: 32px;
+                        text: root.update-message; color: Theme.muted; font-size: 11px;
+                        wrap: word-wrap; overflow: elide;
+                    }
+                    if root.update-progress-visible: Rectangle {
+                        x: 16px; y: 128px; width: parent.width - 32px; height: 5px; border-radius: 2.5px; background: Theme.border;
+                        Rectangle {
+                            x: 0px; y: 0px;
+                            width: parent.width * clamp(root.update-progress / 100.0, 0, 1);
+                            height: parent.height; border-radius: 2.5px; background: Theme.primary;
+                        }
+                    }
+                    if root.update-progress-visible: Text {
+                        x: 16px; y: 137px; width: parent.width - 32px; height: 16px;
+                        text: root.update-progress-detail; color: Theme.muted; font-size: 10px;
+                    }
+                    if root.update-notes != "": Rectangle {
+                        x: 16px; y: root.update-progress-visible ? 164px : 142px;
+                        width: parent.width - 32px; height: 58px;
+                        border-radius: 6px; border-width: 1px; border-color: Theme.border; background: Theme.field;
+                        Text {
+                            x: 10px; y: 7px; width: parent.width - 20px; height: 44px;
+                            text: root.update-notes; color: Theme.muted; font-size: 10px;
+                            wrap: word-wrap; overflow: elide;
+                        }
+                    }
                 }
-                if root.update-available: ActionButton {
-                    x: parent.width - 258px; y: 16px; width: 116px; height: 34px; text: "下载并安装"; text-size: 13px; primary: true;
-                    enabled: root.enabled && !root.update-busy && !root.busy && !root.recording; activated => { root.install-update(); }
+
+                SettingGroupLabel {
+                    x: 28px; y: 44px + root.update-card-height + 20px;
+                    width: parent.width - 56px; text: "关于 Velo";
                 }
-                Text {
-                    x: 16px; y: 68px; width: parent.width - 32px; height: 38px;
-                    text: root.update-message; color: Theme.muted; font-size: 12px; wrap: word-wrap; overflow: elide;
-                }
-                if root.update-progress-visible: Rectangle {
-                    x: 16px; y: 112px; width: parent.width - 32px; height: 6px; border-radius: 3px; background: Theme.border;
+                Rectangle {
+                    x: 28px; y: 44px + root.update-card-height + 42px;
+                    width: parent.width - 56px; height: 166px;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
                     Rectangle {
-                        x: 0px; y: 0px; width: parent.width * clamp(root.update-progress / 100.0, 0, 1); height: parent.height;
-                        border-radius: 3px; background: Theme.primary;
+                        x: 16px; y: 16px; width: 42px; height: 42px; border-radius: 10px;
+                        background: Theme.selected; border-width: 1px; border-color: Theme.accent-line;
+                        Glyph { x: 9px; y: 9px; width: 24px; height: 24px; icon-key: "settings"; colorize: Theme.accent; }
+                    }
+                    Text { x: 70px; y: 17px; width: parent.width - 86px; height: 24px; text: "Velo"; color: Theme.fg; font-size: 17px; font-weight: 700; }
+                    Text { x: 70px; y: 41px; width: parent.width - 86px; height: 16px; text: root.renderer; color: Theme.muted; font-size: 10px; overflow: elide; }
+                    Text { x: 16px; y: 70px; width: parent.width - 32px; height: 15px; text: "数据目录"; color: Theme.muted; font-size: 10px; }
+                    Text { x: 16px; y: 86px; width: parent.width - 32px; height: 16px; text: root.data-directory; color: Theme.fg; font-size: 10px; overflow: elide; }
+                    Rectangle { x: 16px; y: 108px; width: parent.width - 32px; height: 1px; background: Theme.border; }
+                    SettingActionRow {
+                        x: 0px; y: 109px; width: parent.width; height: 56px;
+                        title: "开源许可"; subtitle: "Slint 与第三方组件"; value: root.licenses-open ? "收起" : "查看";
+                        value-width: 34px;
+                        activated => { root.licenses-open = !root.licenses-open; }
                     }
                 }
-                if root.update-notes != "": Rectangle {
-                    x: 16px; y: 126px; width: parent.width - 32px; height: 58px;
-                    border-radius: 7px; border-width: 1px; border-color: Theme.border; background: Theme.field;
-                    Text { x: 10px; y: 7px; width: parent.width - 20px; height: 44px; text: root.update-notes; color: Theme.muted; font-size: 11px; wrap: word-wrap; overflow: elide; }
-                }
-                SettingToggleRow {
-                    x: 0px; y: 190px; width: parent.width; icon-key: "download"; title: "启动后自动检查更新";
-                    subtitle: "自动提示新版本，不后台下载或替换程序";
-                    checked <=> root.draft.updates; enabled: root.enabled;
-                }
-                Rectangle { x: 16px; y: 256px; width: parent.width - 32px; height: 1px; background: Theme.border; }
-                SettingActionRow {
-                    x: 0px; y: 257px; width: parent.width; icon-key: "document"; title: "开源许可";
-                    subtitle: "Slint 与第三方组件许可";
-                    value: root.licenses-open ? "收起" : "查看";
-                    activated => { root.licenses-open = !root.licenses-open; }
-                }
+
                 if root.licenses-open: Rectangle {
-                    x: 16px; y: 323px; width: parent.width - 32px; height: root.license-height - 6px; background: transparent;
+                    x: 28px; y: 44px + root.update-card-height + 42px + 166px + 8px;
+                    width: parent.width - 56px; height: root.license-height;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
                     for license[index] in root.licenses: Rectangle {
-                        x: 0px; y: index * 124px; width: parent.width; height: 118px;
-                        Text { x: 0px; y: 0px; width: parent.width; height: 18px; text: license.title; color: Theme.fg; font-size: 12px; }
-                        SettingField { x: 0px; y: 22px; width: parent.width; height: 88px; multiline: true; read-only: true; text: license.text; label: license.title; }
+                        x: 16px; y: 16px + index * 116px; width: parent.width - 32px; height: 108px;
+                        Text { x: 0px; y: 0px; width: parent.width; height: 16px; text: license.title; color: Theme.fg; font-size: 11px; }
+                        SettingField {
+                            x: 0px; y: 20px; width: parent.width; height: 82px;
+                            text: license.text; label: license.title; multiline: true; read-only: true;
+                        }
                     }
-                    AboutSlint { x: 0px; y: root.licenses.length * 124px + 4px; width: parent.width; height: 150px; }
+                    AboutSlint { x: 16px; y: 16px + root.licenses.length * 116px + 8px; width: parent.width - 32px; height: 150px; }
                 }
             }
         }
     }
 
     actions := Rectangle {
-        x: 0px; y: parent.height - 76px; width: parent.width; height: 76px; background: Theme.surface;
+        x: 188px; y: parent.height - 64px;
+        width: parent.width - 188px; height: 64px;
+        background: Theme.surface;
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.border; }
-        SettingHint { x: 24px; y: 16px; width: parent.width - 220px; height: 44px; text: root.notice; overflow: elide; }
-        cancel := ActionButton { x: parent.width - 190px; y: 20px; width: 64px; height: 36px; text: "取消"; text-size: 15px; radius: 7px; enabled: root.enabled && !root.busy; activated => { root.close(); } }
+        SettingHint {
+            x: 28px; y: 12px; width: parent.width - 240px; height: 40px;
+            text: root.notice != "" ? root.notice : "更改会在点击“保存设置”后生效。";
+            overflow: elide;
+        }
+        cancel := ActionButton {
+            x: parent.width - 188px; y: 15px; width: 64px; height: 34px;
+            text: "取消"; text-size: 12px; radius: 7px;
+            enabled: root.enabled && !root.busy;
+            activated => { root.close(); }
+        }
         save := ActionButton {
-            x: parent.width - 116px; y: 20px; width: 92px; height: 36px; text: root.busy ? "保存中…" : "保存设置"; text-size: 15px; radius: 7px; primary: true;
-            enabled: root.can-save; activated => { root.save(); }
+            x: parent.width - 112px; y: 15px; width: 88px; height: 34px;
+            text: root.busy ? "保存中…" : "保存设置"; text-size: 12px; radius: 7px; primary: true;
+            enabled: root.can-save;
+            activated => { root.save(); }
         }
     }
 }
