@@ -24,7 +24,7 @@ Velo is an application launcher for **Windows 10 / 11 x64**, built with **Rust +
 
 The native UI and application logic run in a single process. Settings, the app index and usage history stay on your computer. A light or dark theme is available, with a list layout by default. This page accompanies the [primary Chinese documentation](README.md).
 
-> **v0.14.3 development build** adds Arke as a file-search provider, selectable with Everything or Off in Settings. Only a test build is produced; the [v0.14.2 local package](docs/releases/0.14.2.md) does not include Arke integration.
+> **v0.14.3** adds Arke as a file-search provider, selectable with Everything or Off in Settings. A local formal package has been built; installers are unsigned and were not uploaded to GitHub. [v0.14.3 release notes (Chinese)](docs/releases/0.14.3.md)
 
 ## Screenshots
 
