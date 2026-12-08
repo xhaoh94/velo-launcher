@@ -12,6 +12,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use velo_slint::core::config::Config;
+use velo_slint::core::file_search::Provider;
 use velo_slint::core::launch::{APPS_FOLDER_PREFIX, Action};
 use velo_slint::core::model::AppItem;
 use velo_slint::core::service::{
@@ -286,7 +287,7 @@ impl Controller {
                         self.preferences(&snapshot.config);
                     }
                     app.set_grid_results(snapshot.config.result_layout == "grid");
-                    self.files.configure(&snapshot.config.everything);
+                    self.files.configure(&snapshot.config);
                     app.set_disable_hotkey_fullscreen(snapshot.config.disable_hotkey_fullscreen);
                     app.set_custom_items(
                         Rc::new(VecModel::from(
@@ -845,8 +846,9 @@ impl Controller {
         app.set_settings_draft(SettingsDraft {
             startup: !app.get_portable_distribution() && c.launch_at_startup,
             fullscreen: c.disable_hotkey_fullscreen,
-            everything: c.everything.enabled,
+            file_search_provider: c.file_search_provider().index(),
             everything_executable: c.everything.executable.as_str().into(),
+            arke_executable: c.file_search.arke_executable.as_str().into(),
             theme: match c.theme.as_str() {
                 "light" => 1,
                 "dark" => 2,
@@ -904,8 +906,16 @@ impl Controller {
         }
         .into();
         config.search.fuzzy = draft.fuzzy;
-        config.everything.enabled = draft.everything;
+        let provider = Provider::from_index(draft.file_search_provider);
+        config.file_search.provider = match provider {
+            Provider::Everything => "everything",
+            Provider::Arke => "arke",
+            Provider::Off => "off",
+        }
+        .into();
+        config.everything.enabled = provider == Provider::Everything;
         config.everything.executable = draft.everything_executable.trim().to_owned();
+        config.file_search.arke_executable = draft.arke_executable.trim().to_owned();
         config.scan_program_files = draft.program_files;
         config.filter_noise = draft.noise;
         config.custom_directories = Some(

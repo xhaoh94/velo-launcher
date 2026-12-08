@@ -227,7 +227,7 @@ impl Controller {
             }
             13 if app.get_appearance_open() => {
                 let mut draft = app.get_settings_draft();
-                draft.everything = false;
+                draft.file_search_provider = 0;
                 app.set_settings_draft(draft);
                 app.invoke_settings_save();
                 self.stage.set(14);
@@ -249,7 +249,7 @@ impl Controller {
             }
             15 if app.get_appearance_open() => {
                 let mut draft = app.get_settings_draft();
-                draft.everything = true;
+                draft.file_search_provider = 1;
                 app.set_settings_draft(draft);
                 app.invoke_settings_save();
                 self.stage.set(16);

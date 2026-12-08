@@ -14,6 +14,7 @@ use chrono::{DateTime, Utc};
 use super::catalog::Catalog;
 use super::config::Config;
 use super::data::{ApplicationLibrary, DataStore, History, IndexCache, IndexLoad, MAX_HOME_PINS};
+use super::file_search::{Provider, SearchError};
 use super::icons::{self, Pixels};
 use super::indexer::{self, Generation, Ticket};
 use super::launch::Action;
@@ -22,6 +23,8 @@ use super::storage;
 use super::system_tools::{Prompt as SystemPrompt, needs_confirmation};
 use super::{DataError, JsonDocument, Result, library, update};
 use crate::platform::windows::{
+    arke,
+    arke::Worker as ArkeSearchWorker,
     everything::{self, Worker as FileSearchWorker},
     hotkey, http, icons as native_icons,
     instance::Identity,
@@ -88,7 +91,7 @@ pub enum Event {
         generation: u64,
         query: String,
         offset: u32,
-        result: std::result::Result<(Vec<super::file_search::FileHit>, usize), everything::Error>,
+        result: std::result::Result<(Vec<super::file_search::FileHit>, usize), SearchError>,
     },
     FileOpened {
         generation: u64,
@@ -285,7 +288,11 @@ pub struct Runtime {
     action_busy: Arc<AtomicBool>,
     updates: Option<SyncSender<bool>>,
     file_search: Option<FileSearchWorker>,
+    arke_search: Option<ArkeSearchWorker>,
     file_search_enabled: bool,
+    file_search_provider: Provider,
+    everything_executable: String,
+    arke_executable: String,
     update_busy: Arc<AtomicBool>,
     workers: Vec<JoinHandle<()>>,
 }
@@ -330,7 +337,11 @@ impl Runtime {
             action_busy: action_busy.clone(),
             updates: Some(updates),
             file_search: None,
+            arke_search: None,
             file_search_enabled: false,
+            file_search_provider: Provider::Off,
+            everything_executable: String::new(),
+            arke_executable: String::new(),
             update_busy: Arc::new(AtomicBool::new(false)),
             workers: Vec::new(),
         };
@@ -411,8 +422,12 @@ impl Runtime {
                             }
                             Work::FileUtility { kind, executable } => {
                                 let success = shell::Apartment::new().is_ok_and(|_apartment| {
-                                    if kind == "start" {
+                                    if kind == "start_arke" {
+                                        arke::launch(&executable).is_ok()
+                                    } else if kind == "start_everything" {
                                         everything::launch(&executable).is_ok()
+                                    } else if kind == "site_arke" {
+                                        launch::open_url(arke::site_url()).is_ok()
                                     } else {
                                         launch::open_url("https://www.voidtools.com/downloads/")
                                             .is_ok()
@@ -469,23 +484,31 @@ impl Runtime {
             let _ = sender.try_send(());
         }
     }
-    pub fn configure_file_search(&mut self, enabled: bool) {
-        self.file_search_enabled = enabled;
-        if !enabled {
-            if let Some(worker) = &self.file_search {
-                worker.request_stop();
-            }
-            if self
-                .file_search
-                .as_ref()
-                .is_some_and(FileSearchWorker::is_finished)
-            {
-                self.file_search.take();
-            }
+    pub fn configure_file_search(
+        &mut self,
+        provider: Provider,
+        everything_executable: String,
+        arke_executable: String,
+    ) {
+        let changed = provider != self.file_search_provider
+            || everything_executable != self.everything_executable
+            || arke_executable != self.arke_executable;
+        self.file_search_provider = provider;
+        self.everything_executable = everything_executable;
+        self.arke_executable = arke_executable;
+        self.file_search_enabled = provider != Provider::Off;
+        if changed {
+            // Providers own separate worker state. Drop the previous worker so
+            // a stale query cannot publish after the saved settings change.
+            self.file_search.take();
+            self.arke_search.take();
         }
     }
     pub fn cancel_file_search(&self) {
         if let Some(worker) = &self.file_search {
+            worker.cancel();
+        }
+        if let Some(worker) = &self.arke_search {
             worker.cancel();
         }
     }
@@ -496,38 +519,93 @@ impl Runtime {
         {
             return false;
         }
-        if self
-            .file_search
-            .as_ref()
-            .is_some_and(|worker| worker.is_finished())
-        {
-            self.file_search.take();
+        match self.file_search_provider {
+            Provider::Everything => {
+                if self
+                    .file_search
+                    .as_ref()
+                    .is_some_and(|worker| worker.is_finished())
+                {
+                    self.file_search.take();
+                }
+                if self
+                    .file_search
+                    .as_ref()
+                    .is_some_and(|worker| !worker.accepting())
+                {
+                    return false;
+                }
+                if self.file_search.is_none() {
+                    let shared = self.shared.clone();
+                    self.file_search =
+                        match FileSearchWorker::start(move |generation, query, offset, result| {
+                            shared.event(Event::FileSearch {
+                                generation,
+                                query,
+                                offset,
+                                result: result.map_err(|error| match error {
+                                    everything::Error::NotRunning => SearchError::NotRunning,
+                                    everything::Error::NotIndexed => SearchError::NotIndexed,
+                                    everything::Error::Incompatible => SearchError::Incompatible,
+                                    everything::Error::Timeout => SearchError::Timeout,
+                                    everything::Error::Protocol => SearchError::Protocol,
+                                    everything::Error::Cancelled => SearchError::Cancelled,
+                                    everything::Error::Ipc
+                                    | everything::Error::Window
+                                    | everything::Error::Launch => SearchError::Ipc,
+                                }),
+                            });
+                        }) {
+                            Ok(worker) => Some(worker),
+                            Err(_) => return false,
+                        };
+                }
+                self.file_search
+                    .as_ref()
+                    .is_some_and(|worker| worker.query(query, offset, generation))
+            }
+            Provider::Arke => {
+                if offset != 0 {
+                    return false;
+                }
+                if self
+                    .arke_search
+                    .as_ref()
+                    .is_some_and(|worker| worker.is_finished())
+                {
+                    self.arke_search.take();
+                }
+                if self
+                    .arke_search
+                    .as_ref()
+                    .is_some_and(|worker| !worker.accepting())
+                {
+                    return false;
+                }
+                if self.arke_search.is_none() {
+                    let shared = self.shared.clone();
+                    let executable = self.arke_executable.clone();
+                    self.arke_search = match ArkeSearchWorker::start(
+                        executable,
+                        move |generation, query, result| {
+                            shared.event(Event::FileSearch {
+                                generation,
+                                query,
+                                offset: 0,
+                                result,
+                            });
+                        },
+                    ) {
+                        Ok(worker) => Some(worker),
+                        Err(_) => return false,
+                    };
+                }
+                self.arke_search
+                    .as_ref()
+                    .is_some_and(|worker| worker.query(query, generation))
+            }
+            Provider::Off => false,
         }
-        if self
-            .file_search
-            .as_ref()
-            .is_some_and(|worker| !worker.accepting())
-        {
-            return false;
-        }
-        if self.file_search.is_none() {
-            let shared = self.shared.clone();
-            self.file_search =
-                match FileSearchWorker::start(move |generation, query, offset, result| {
-                    shared.event(Event::FileSearch {
-                        generation,
-                        query,
-                        offset,
-                        result,
-                    });
-                }) {
-                    Ok(worker) => Some(worker),
-                    Err(_) => return false,
-                };
-        }
-        self.file_search
-            .as_ref()
-            .is_some_and(|worker| worker.query(query, offset, generation))
     }
     pub fn open_file(&self, path: String, generation: u64, locate: bool, owner: isize) -> bool {
         self.group_work(Work::FileOpen {
@@ -537,11 +615,14 @@ impl Runtime {
             owner,
         })
     }
-    pub fn file_utility(&self, start: bool, executable: String) -> bool {
-        self.group_work(Work::FileUtility {
-            kind: if start { "start" } else { "site" },
-            executable,
-        })
+    pub fn file_utility(&self, start: bool, executable: String, provider: Provider) -> bool {
+        let kind = match (start, provider) {
+            (true, Provider::Arke) => "start_arke",
+            (true, _) => "start_everything",
+            (false, Provider::Arke) => "site_arke",
+            (false, _) => "site_everything",
+        };
+        self.group_work(Work::FileUtility { kind, executable })
     }
     pub fn drain(&self) -> Vec<Event> {
         let Ok(mut events) = self.shared.events.lock() else {
@@ -692,6 +773,7 @@ impl Runtime {
         self.actions.take();
         self.updates.take();
         self.file_search.take();
+        self.arke_search.take();
         for worker in self.workers.drain(..) {
             if worker.join().is_err() {
                 eprintln!("event=worker_shutdown_error");

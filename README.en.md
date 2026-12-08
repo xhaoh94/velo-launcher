@@ -24,7 +24,7 @@ Velo is an application launcher for **Windows 10 / 11 x64**, built with **Rust +
 
 The native UI and application logic run in a single process. Settings, the app index and usage history stay on your computer. A light or dark theme is available, with a list layout by default. This page accompanies the [primary Chinese documentation](README.md).
 
-> **v0.14.2** redesigns Settings with a category sidebar: General, Appearance, Search & Files, App Index, and Updates & About. A local formal package has been built; installers are unsigned and were not uploaded to GitHub. [v0.14.2 release notes (Chinese)](docs/releases/0.14.2.md)
+> **v0.14.3 development build** adds Arke as a file-search provider, selectable with Everything or Off in Settings. Only a test build is produced; the [v0.14.2 local package](docs/releases/0.14.2.md) does not include Arke integration.
 
 ## Screenshots
 
@@ -73,7 +73,7 @@ See the [screenshot directory](docs/images/README.md) for more captures and prom
 
 **New in 0.11.0**
 
-- **Everything file search**: enable and save in Settings / Search & Index, then type once to search apps and files together. Press `Tab` to switch between All, Apps and Files; All lists apps first. Supports names, paths, Everything syntax, opening, revealing, copying paths and pagination; file results rank exact filenames first, then prefix, suffix and contains matches. Disabled by default; requires an installed and running default Everything instance. See the [guide](docs/user-guide.md#everything-文件搜索).
+- **Everything / Arke file search**: choose Everything, Arke or Off in Settings / Search & Files and save, then type once to search apps and files together. Press `Tab` to switch between All, Apps and Files; All lists apps first. Everything supports names, paths and its query syntax; Arke uses its local v0.12.0+ search API and requires a running Arke with a ready computer index. Both support opening, revealing, copying paths and pagination; file results rank exact filenames first, then prefix, suffix and contains matches. See the [guide](docs/user-guide.md#everything-与-arke-文件搜索).
 
 ## Download and install
 

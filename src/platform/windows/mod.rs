@@ -1,3 +1,4 @@
+pub mod arke;
 pub mod desktop;
 pub mod everything;
 pub mod geometry;

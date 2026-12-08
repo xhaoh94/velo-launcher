@@ -7,8 +7,8 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
-use velo_slint::core::config::Everything;
-use velo_slint::core::file_search::{self, FileHit, Status as FileStatus};
+use velo_slint::core::config::Config;
+use velo_slint::core::file_search::{self, FileHit, Provider, SearchError, Status as FileStatus};
 use velo_slint::core::library;
 use velo_slint::core::service::{Event, Manage, Runtime};
 pub struct Controller {
@@ -19,6 +19,7 @@ pub struct Controller {
     file_paths: RefCell<Vec<FileHit>>,
     file_status: Cell<FileStatus>,
     everything_enabled: Cell<bool>,
+    provider: Cell<Provider>,
     file_restore_count: Cell<usize>,
     file_last_query: RefCell<String>,
 }
@@ -32,6 +33,7 @@ impl Controller {
             file_paths: RefCell::new(Vec::new()),
             file_status: Cell::new(FileStatus::Disabled),
             everything_enabled: Cell::new(false),
+            provider: Cell::new(Provider::Off),
             file_restore_count: Cell::new(file_search::PAGE_SIZE as usize),
             file_last_query: RefCell::default(),
         });
@@ -93,19 +95,19 @@ impl Controller {
         let weak = Rc::downgrade(&controller);
         app.on_file_start_requested(move || {
             if let Some(controller) = weak.upgrade() {
-                controller.start_everything();
+                controller.start_provider();
             }
         });
         let weak = Rc::downgrade(&controller);
         app.on_file_install_requested(move || {
             if let Some(controller) = weak.upgrade() {
-                controller.open_everything_site();
+                controller.open_provider_site();
             }
         });
         let weak = Rc::downgrade(&controller);
         app.on_file_browse_requested(move || {
             if let Some(controller) = weak.upgrade() {
-                controller.browse_everything();
+                controller.browse_executable();
             }
         });
         let weak = Rc::downgrade(&controller);
@@ -116,7 +118,11 @@ impl Controller {
                 app.set_native_dialog_active(false);
                 if !path.is_empty() {
                     let mut draft = app.get_settings_draft();
-                    draft.everything_executable = path;
+                    if Provider::from_index(draft.file_search_provider) == Provider::Arke {
+                        draft.arke_executable = path;
+                    } else {
+                        draft.everything_executable = path;
+                    }
                     app.set_settings_draft(draft);
                 }
                 if !error.is_empty() {
@@ -142,18 +148,29 @@ impl Controller {
 
         controller
     }
-    pub fn configure(&self, config: &Everything) {
-        let was_enabled = self.everything_enabled.replace(config.enabled);
-        self.runtime
-            .borrow_mut()
-            .configure_file_search(config.enabled);
+    pub fn configure(&self, config: &Config) {
+        let provider = config.file_search_provider();
+        let enabled = provider != Provider::Off;
+        let was_enabled = self.everything_enabled.replace(enabled);
+        let provider_changed = self.provider.replace(provider) != provider;
+        self.runtime.borrow_mut().configure_file_search(
+            provider,
+            config.everything.executable.clone(),
+            config.file_search.arke_executable.clone(),
+        );
         if let Some(app) = self.app.upgrade() {
-            app.set_everything_enabled(config.enabled);
-            app.set_everything_executable(config.executable.as_str().into());
-            if config.enabled && !was_enabled && app.get_search_filter() != 0 {
+            app.set_everything_enabled(enabled);
+            app.set_file_search_provider(provider.index());
+            app.set_everything_executable(config.everything.executable.as_str().into());
+            app.set_arke_executable(config.file_search.arke_executable.as_str().into());
+            if provider_changed {
+                self.suspend_file_search(&app);
+                app.set_file_status("".into());
+            }
+            if enabled && !was_enabled && app.get_search_filter() != 0 {
                 app.set_search_filter(0);
             }
-            if !config.enabled {
+            if !enabled {
                 self.suspend_file_search(&app);
                 app.set_file_status("".into());
                 if app.get_search_filter() != 1 {
@@ -266,30 +283,27 @@ impl Controller {
                         self.file_paths.borrow_mut().clear();
                         self.file_visible.set(0);
                         let status = match error {
-                            velo_slint::platform::windows::everything::Error::NotRunning => {
-                                FileStatus::NotRunning
-                            }
-                            velo_slint::platform::windows::everything::Error::NotIndexed => {
-                                FileStatus::NotIndexed
-                            }
-                            velo_slint::platform::windows::everything::Error::Incompatible => {
-                                FileStatus::Incompatible
-                            }
-                            velo_slint::platform::windows::everything::Error::Timeout => {
-                                FileStatus::Timeout
-                            }
-                            velo_slint::platform::windows::everything::Error::Protocol => {
-                                FileStatus::Protocol
-                            }
-                            _ => FileStatus::Error,
+                            SearchError::NotConfigured => FileStatus::NotConfigured,
+                            SearchError::NotRunning => FileStatus::NotRunning,
+                            SearchError::NotIndexed => FileStatus::NotIndexed,
+                            SearchError::Unavailable => FileStatus::Unavailable,
+                            SearchError::BadRequest => FileStatus::BadRequest,
+                            SearchError::Incompatible => FileStatus::Incompatible,
+                            SearchError::Timeout => FileStatus::Timeout,
+                            SearchError::Protocol => FileStatus::Protocol,
+                            SearchError::Ipc | SearchError::Cancelled => FileStatus::Error,
                         };
                         self.file_status.set(status);
                         app.set_file_loading(false);
                         app.set_file_retryable(true);
+                        let provider = self.provider.get();
+                        let executable_selected = if provider == Provider::Arke {
+                            !app.get_arke_executable().is_empty()
+                        } else {
+                            !app.get_everything_executable().is_empty()
+                        };
                         app.set_file_status(
-                            status
-                                .message(!app.get_everything_executable().is_empty())
-                                .into(),
+                            status.message_for(provider, executable_selected).into(),
                         );
                         self.update_file_rows(&app, &[], 0);
                     }
@@ -340,18 +354,31 @@ impl Controller {
                 }
             }
             Event::FileUtility { kind, success } => {
-                if kind == "start" {
+                let provider = if kind.ends_with("_arke") {
+                    Provider::Arke
+                } else {
+                    Provider::Everything
+                };
+                if kind.starts_with("start") {
                     app.set_file_status(
                         if success {
-                            "Everything 已启动，请重试搜索。"
+                            format!("{} 已启动，请重试搜索。", provider.label())
                         } else {
-                            "未找到 Everything。请安装或选择便携版程序。"
+                            format!("未找到 {}。请检查程序路径。", provider.label())
                         }
                         .into(),
                     );
                 } else if !success {
                     app.set_file_status(
-                        "无法打开浏览器，请访问 www.voidtools.com/downloads/。".into(),
+                        format!(
+                            "无法打开浏览器，请访问 {}。",
+                            if provider == Provider::Arke {
+                                "github.com/Koimsurai/Arke/releases"
+                            } else {
+                                "www.voidtools.com/downloads"
+                            }
+                        )
+                        .into(),
                     );
                 }
             }
@@ -403,7 +430,13 @@ impl Controller {
             self.file_status.set(FileStatus::Error);
             app.set_file_loading(false);
             app.set_file_retryable(true);
-            app.set_file_status("无法启动 Everything 查询，请稍后重试。".into());
+            app.set_file_status(
+                format!(
+                    "无法启动 {} 查询，请稍后重试。",
+                    self.provider.get().label()
+                )
+                .into(),
+            );
         }
     }
 
@@ -543,7 +576,7 @@ impl Controller {
         }
     }
 
-    fn browse_everything(&self) {
+    fn browse_executable(&self) {
         let Some(app) = self.app.upgrade() else {
             return;
         };
@@ -557,7 +590,7 @@ impl Controller {
         app.invoke_suspend_input();
         let weak = app.as_weak();
         if std::thread::Builder::new()
-            .name("velo-everything-picker".into())
+            .name("velo-file-search-picker".into())
             .spawn(move || {
                 let result = interaction::run(owner, interaction::BROWSE_EXECUTABLE);
                 let path = result
@@ -576,19 +609,31 @@ impl Controller {
         }
     }
 
-    fn start_everything(&self) {
+    fn start_provider(&self) {
         let Some(app) = self.app.upgrade() else {
             return;
         };
-        let executable = app.get_everything_executable().to_string();
-        if self.runtime.borrow().file_utility(true, executable) {
-            app.set_file_status("正在启动 Everything…".into());
+        let provider = self.provider.get();
+        let executable = if provider == Provider::Arke {
+            app.get_arke_executable().to_string()
+        } else {
+            app.get_everything_executable().to_string()
+        };
+        if self
+            .runtime
+            .borrow()
+            .file_utility(true, executable, provider)
+        {
+            app.set_file_status(format!("正在启动 {}…", provider.label()).into());
         } else {
             app.set_file_status("其他操作正在进行，请稍后重试。".into());
         }
     }
-    fn open_everything_site(&self) {
-        if !self.runtime.borrow().file_utility(false, String::new())
+    fn open_provider_site(&self) {
+        if !self
+            .runtime
+            .borrow()
+            .file_utility(false, String::new(), self.provider.get())
             && let Some(app) = self.app.upgrade()
         {
             app.set_file_status("其他操作正在进行，请稍后重试。".into());

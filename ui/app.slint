@@ -69,6 +69,8 @@ export component AppWindow inherits Window {
     in property <int> item-count;
     in property <bool> business-enabled: false;
     in property <bool> everything-enabled: false;
+    in property <int> file-search-provider: 0;
+    in property <string> arke-executable;
     in property <[FileEntry]> file-items;
     in property <string> file-status;
     in property <int> file-total;
@@ -555,8 +557,8 @@ export component AppWindow inherits Window {
                     if root.file-status-height > 0 && root.file-retryable: HorizontalLayout {
                         x: 24px; y: root.file-header-height + 34px; width: parent.width - 48px; height: 30px; spacing: 10px;
                         ActionButton { width: 74px; height: 28px; text: "重试"; activated => { root.input-edited(root.input-text); } }
-                        ActionButton { width: 126px; height: 28px; text: "启动 Everything"; activated => { root.file-start-requested(); } }
-                        ActionButton { width: 86px; height: 28px; text: "官方安装"; activated => { root.file-install-requested(); } }
+                        ActionButton { width: 126px; height: 28px; text: root.file-search-provider == 2 ? "启动 Arke" : "启动 Everything"; activated => { root.file-start-requested(); } }
+                        ActionButton { width: 86px; height: 28px; text: root.file-search-provider == 2 ? "项目主页" : "官方安装"; activated => { root.file-install-requested(); } }
                     }
                     if root.file-more: ActionButton {
                         x: 24px; y: root.file-header-height + root.file-section-height + 4px; width: parent.width - 48px; height: 32px;
@@ -701,7 +703,7 @@ export component AppWindow inherits Window {
             update-progress: root.update-progress; update-progress-visible: root.update-progress-visible; update-progress-detail: root.update-progress-detail;
             close => { if !root.management-busy { root.show-appearance(false); } }
             save => { root.settings-save(); }
-            choose-everything => { root.file-browse-requested(); }
+            choose-executable => { root.file-browse-requested(); }
             record(enabled) => { root.hotkey-record(enabled); }
             manage => { root.import-return-settings = true; root.show-import(true); }
             refresh => { root.refresh-requested(); }

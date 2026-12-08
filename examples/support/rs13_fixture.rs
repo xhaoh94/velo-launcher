@@ -13,6 +13,7 @@ pub const SCENES: &[&str] = &[
     "settings-0",
     "settings-1",
     "settings-2",
+    "settings-2-arke",
     "settings-3",
     "settings-4",
     "scanning",
@@ -136,8 +137,9 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
     app.set_settings_draft(SettingsDraft {
         startup: false,
         fullscreen: false,
-        everything: false,
+        file_search_provider: 0,
         everything_executable: "".into(),
+        arke_executable: "".into(),
         theme: if dark { 2 } else { 1 },
         fuzzy: true,
         weight: "1".into(),
@@ -154,6 +156,13 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
     app.set_custom_items(items(0..2));
     app.set_item_count(24);
     app.set_selected_id("visual-0".into());
+    if scene.starts_with("settings-2") {
+        let mut draft = app.get_settings_draft();
+        draft.file_search_provider = if scene == "settings-2-arke" { 2 } else { 1 };
+        draft.everything_executable = "C:/VeloFixture/Everything.exe".into();
+        draft.arke_executable = "C:/VeloFixture/Arke.exe".into();
+        app.set_settings_draft(draft);
+    }
     match scene {
         "home-empty-pinned" => app.set_pinned_items(ModelRc::default()),
         "home-empty-frequent" => app.set_frequent_items(ModelRc::default()),
@@ -265,7 +274,10 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
             }
         }
         _ => {
-            if let Some(tab) = scene.strip_prefix("settings-") {
+            if scene == "settings-2-arke" {
+                app.invoke_show_appearance(true);
+                app.set_settings_tab(2);
+            } else if let Some(tab) = scene.strip_prefix("settings-") {
                 app.invoke_show_appearance(true);
                 app.set_settings_tab(tab.trim_end_matches("-bottom").parse().unwrap_or(0));
             } else if scene == "recording" {

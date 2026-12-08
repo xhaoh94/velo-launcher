@@ -9,6 +9,54 @@ pub const QUERY_DEBOUNCE: Duration = Duration::from_millis(80);
 pub const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 pub const IDLE_SHUTDOWN: Duration = Duration::from_secs(30);
 
+/// The provider selected by settings. `Off` keeps the launcher app-only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Provider {
+    #[default]
+    Off,
+    Everything,
+    Arke,
+}
+
+impl Provider {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "文件搜索",
+            Self::Everything => "Everything",
+            Self::Arke => "Arke",
+        }
+    }
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Off => 0,
+            Self::Everything => 1,
+            Self::Arke => 2,
+        }
+    }
+    pub fn from_index(index: i32) -> Self {
+        match index {
+            1 => Self::Everything,
+            2 => Self::Arke,
+            _ => Self::Off,
+        }
+    }
+}
+
+/// Provider-neutral failure returned by the bounded file-search workers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchError {
+    NotConfigured,
+    NotRunning,
+    NotIndexed,
+    Unavailable,
+    BadRequest,
+    Timeout,
+    Incompatible,
+    Ipc,
+    Protocol,
+    Cancelled,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileHit {
     pub path: String,
@@ -45,9 +93,9 @@ impl FileHit {
 }
 
 /// Orders a bounded candidate set by how directly each result matches the
-/// query. Everything itself only offers name/path/date sorting, so the ladder
-/// below restores the expected exact > prefix > suffix > contains order while
-/// preserving Everything's order for equally scored rows.
+/// query. File providers only offer name/path/date sorting, so the ladder below
+/// restores the expected exact > prefix > suffix > contains order while
+/// preserving the provider's order for equally scored rows.
 pub fn rank_hits(query: &str, hits: &mut [FileHit]) {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
@@ -93,8 +141,11 @@ pub enum Status {
     Ready,
     Searching,
     Empty,
+    NotConfigured,
     NotRunning,
     NotIndexed,
+    Unavailable,
+    BadRequest,
     Incompatible,
     Timeout,
     Error,
@@ -103,19 +154,47 @@ pub enum Status {
 }
 
 impl Status {
-    pub fn message(&self, _executable_selected: bool) -> &'static str {
+    pub fn message(&self, executable_selected: bool) -> &'static str {
+        self.message_for(Provider::Everything, executable_selected)
+    }
+    pub fn message_for(&self, provider: Provider, _executable_selected: bool) -> &'static str {
         match self {
             Self::Disabled | Self::Ready => "",
             Self::Searching => "正在搜索文件…",
             Self::Empty => "没有找到匹配的文件",
-            Self::NotRunning => "Everything 未运行。可启动已安装的程序，或打开官方网站安装。",
-            Self::NotIndexed => "Everything 索引尚未准备好；请在 Everything 中检查索引设置后重试。",
-            Self::Incompatible => {
-                "未检测到支持 Unicode Query2 IPC 的 Everything 实例。请运行受支持的稳定版。"
+            Self::NotConfigured => {
+                if provider == Provider::Arke {
+                    "未找到 Arke。请在设置 → 搜索与文件中选择 arke.exe 的完整路径。"
+                } else {
+                    "未找到 Everything。请安装或选择便携版程序。"
+                }
             }
-            Self::Timeout => "Everything 暂时没有响应，请检查程序状态后重试。",
-            Self::Error => "无法连接 Everything，请检查程序是否正在运行。",
-            Self::Protocol => "Everything 返回了不兼容或无效的数据，请更新程序后重试。",
+            Self::NotRunning => match provider {
+                Provider::Arke => "Arke 未运行。请先启动 Arke。",
+                _ => "Everything 未运行。可启动已安装的程序，或打开官方网站安装。",
+            },
+            Self::NotIndexed => match provider {
+                Provider::Arke => "Arke 全盘索引尚未就绪；请在 Arke 中开启并等待索引建立后重试。",
+                _ => "Everything 索引尚未准备好；请在 Everything 中检查索引设置后重试。",
+            },
+            Self::Unavailable => "Arke 未运行，或全盘索引尚未就绪；请启动 Arke 后重试。",
+            Self::BadRequest => "Arke 无法理解搜索条件，请简化查询后重试。",
+            Self::Incompatible => match provider {
+                Provider::Arke => "当前 Arke 版本不支持 search API，请升级到 v0.12.0 或更高版本。",
+                _ => "未检测到支持 Unicode Query2 IPC 的 Everything 实例。请运行受支持的稳定版。",
+            },
+            Self::Timeout => match provider {
+                Provider::Arke => "Arke 搜索超时，请缩小搜索范围后重试。",
+                _ => "Everything 暂时没有响应，请检查程序状态后重试。",
+            },
+            Self::Error => match provider {
+                Provider::Arke => "无法连接 Arke，请检查程序是否正在运行。",
+                _ => "无法连接 Everything，请检查程序是否正在运行。",
+            },
+            Self::Protocol => match provider {
+                Provider::Arke => "Arke 返回了不兼容或无效的数据，请更新程序后重试。",
+                _ => "Everything 返回了不兼容或无效的数据，请更新程序后重试。",
+            },
             Self::OpenError => "Windows 无法打开该文件或文件夹；它可能已被移动或删除。",
         }
     }
@@ -197,5 +276,30 @@ mod tests {
         assert!(config.everything.executable.is_empty());
         assert_eq!(config.unknown["future_setting"]["preserved"], true);
         assert!(config.validate().is_ok());
+        assert_eq!(config.file_search_provider(), Provider::Off);
+    }
+
+    #[test]
+    fn legacy_everything_enable_falls_back_until_the_new_provider_is_saved() {
+        let mut config = super::super::config::Config::default();
+        config.everything.enabled = true;
+        assert_eq!(config.file_search_provider(), Provider::Everything);
+        config.file_search.provider = "arke".into();
+        config.file_search.arke_executable = "C:/Tools/Arke.exe".into();
+        config.everything.enabled = false;
+        assert_eq!(config.file_search_provider(), Provider::Arke);
+        assert!(config.validate().is_ok());
+        assert_eq!(Provider::from_index(2), Provider::Arke);
+        assert_eq!(Provider::Arke.index(), 2);
+    }
+
+    #[test]
+    fn invalid_or_hidden_provider_paths_are_rejected() {
+        let mut config = super::super::config::Config::default();
+        config.file_search.provider = "arke".into();
+        config.file_search.arke_executable = "relative/Arke.exe".into();
+        assert!(config.validate().is_err());
+        config.file_search.arke_executable = "C:/Tools/Arke.txt".into();
+        assert!(config.validate().is_err());
     }
 }

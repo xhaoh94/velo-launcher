@@ -1,10 +1,11 @@
 import { AboutSlint } from "std-widgets.slint";
 import { ActionButton, ContentScroll, Glyph, SurfaceBackground, Theme } from "components.slint";
-import { LicenseEntry, SettingActionRow, SettingField, SettingGroupLabel, SettingHint, SettingNavItem, SettingToggleRow, ThemeOptionCard } from "settings-controls.slint";
+import { LicenseEntry, SettingActionRow, SettingField, SettingGroupLabel, SettingHint, SettingNavItem, SettingSelect, SettingToggleRow, ThemeOptionCard } from "settings-controls.slint";
 export { LicenseEntry } from "settings-controls.slint";
 
 export struct SettingsDraft {
-    startup: bool, fullscreen: bool, everything: bool, everything-executable: string,
+    startup: bool, fullscreen: bool, file-search-provider: int,
+    everything-executable: string, arke-executable: string,
     theme: int, fuzzy: bool, weight: string,
     program-files: bool, noise: bool, directories: string, refresh: string, updates: bool,
 }
@@ -48,10 +49,11 @@ export component SettingsPanel inherits FocusScope {
         root.update-progress-visible
             ? (root.update-notes != "" ? 238px : 176px)
             : (root.update-notes != "" ? 216px : 144px);
+    private property <length> file-card-height: root.draft.file-search-provider == 0 ? 112px : 172px;
     private property <length> page-height:
         root.page == 0 ? 336px :
         root.page == 1 ? 252px :
-        root.page == 2 ? 382px :
+        root.page == 2 ? 224px + root.file-card-height :
         root.page == 3 ? 320px :
         302px + root.update-card-height + (root.licenses-open ? 8px + root.license-height : 0px);
     private property <bool> can-save: root.enabled && !root.busy && !root.recording && !root.update-busy;
@@ -62,7 +64,7 @@ export component SettingsPanel inherits FocusScope {
     callback save();
     callback record(bool);
     callback manage();
-    callback choose-everything();
+    callback choose-executable();
     callback refresh();
     callback check-update();
     callback install-update();
@@ -156,7 +158,7 @@ export component SettingsPanel inherits FocusScope {
         }
         Text {
             x: 28px; y: 39px; width: parent.width - 116px; height: 16px;
-            text: root.page == 0 ? "启动、窗口行为与全局快捷键" : root.page == 1 ? "选择 Velo 的界面明暗模式" : root.page == 2 ? "匹配方式、历史排序与 Everything 文件搜索" : root.page == 3 ? "扫描范围、自定义目录与索引维护" : "软件更新、版本信息与开源许可";
+            text: root.page == 0 ? "启动、窗口行为与全局快捷键" : root.page == 1 ? "选择 Velo 的界面明暗模式" : root.page == 2 ? "匹配方式、历史排序与文件搜索来源" : root.page == 3 ? "扫描范围、自定义目录与索引维护" : "软件更新、版本信息与开源许可";
             color: Theme.muted; font-size: 11px; overflow: elide;
         }
         close-button := Rectangle {
@@ -294,28 +296,52 @@ export component SettingsPanel inherits FocusScope {
 
                 SettingGroupLabel { x: 28px; y: 176px; width: parent.width - 56px; text: "文件搜索"; }
                 Rectangle {
-                    x: 28px; y: 200px; width: parent.width - 56px; height: 158px;
+                    x: 28px; y: 200px; width: parent.width - 56px; height: root.file-card-height;
                     border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
-                    SettingToggleRow {
-                        x: 0px; y: 0px; width: parent.width;
-                        title: "启用 Everything";
-                        subtitle: "同时搜索本机文件；需要安装并运行 Everything";
-                        checked <=> root.draft.everything;
-                        enabled: root.enabled;
+                    Text { x: 16px; y: 11px; width: parent.width - 236px; height: 18px; text: "文件搜索来源"; color: Theme.fg; font-size: 13px; font-weight: 600; }
+                    Text { x: 16px; y: 31px; width: parent.width - 236px; height: 16px; text: "选择 Everything、Arke，或关闭文件结果"; color: Theme.muted; font-size: 11px; overflow: elide; }
+                    SettingSelect {
+                        x: parent.width - 206px; y: 11px; width: 190px;
+                        options: ["关闭", "Everything", "Arke"];
+                        descriptions: ["只搜索应用，不显示文件", "使用 Everything 本机 IPC", "使用 Arke 全盘索引 API"];
+                        current-index <=> root.draft.file-search-provider;
+                        label: "文件搜索来源";
                     }
                     Rectangle { x: 16px; y: 55px; width: parent.width - 32px; height: 1px; background: Theme.border; }
-                    Text { x: 16px; y: 67px; width: parent.width - 32px; height: 16px; text: "Everything 程序路径（留空自动查找）"; color: Theme.fg; font-size: 11px; }
-                    SettingField {
-                        x: 16px; y: 89px; width: parent.width - 124px; height: 34px;
-                        text <=> root.draft.everything-executable; label: "Everything 程序路径";
-                        placeholder: "自动查找已安装的 Everything";
+                    if root.draft.file-search-provider == 0: SettingHint {
+                        x: 16px; y: 68px; width: parent.width - 32px; height: 32px;
+                        text: "文件搜索已关闭。按 Tab 时只保留应用结果，不会启动 Everything 或 Arke。";
                     }
-                    ActionButton {
-                        x: parent.width - 100px; y: 89px; width: 84px; height: 34px;
-                        text: "选择…"; text-size: 11px;
-                        enabled: root.enabled; activated => { root.choose-everything(); }
+                    if root.draft.file-search-provider == 1: Rectangle {
+                        x: 0px; y: 56px; width: parent.width; height: 116px; background: transparent;
+                        Text { x: 16px; y: 11px; width: parent.width - 32px; height: 16px; text: "Everything 程序路径（留空自动查找）"; color: Theme.fg; font-size: 11px; }
+                        SettingField {
+                            x: 16px; y: 33px; width: parent.width - 124px; height: 34px;
+                            text <=> root.draft.everything-executable; label: "Everything 程序路径";
+                            placeholder: "自动查找已安装的 Everything";
+                        }
+                        ActionButton {
+                            x: parent.width - 100px; y: 33px; width: 84px; height: 34px;
+                            text: "选择…"; text-size: 11px;
+                            enabled: root.enabled; activated => { root.choose-executable(); }
+                        }
+                        SettingHint { x: 16px; y: 76px; width: parent.width - 32px; height: 32px; text: "需要 Everything 正在运行；保存后生效，Velo 不会在后台自动启动它。"; }
                     }
-                    SettingHint { x: 16px; y: 131px; width: parent.width - 32px; height: 18px; text: "保存后生效；Velo 不会在后台自动启动 Everything。"; }
+                    if root.draft.file-search-provider == 2: Rectangle {
+                        x: 0px; y: 56px; width: parent.width; height: 116px; background: transparent;
+                        Text { x: 16px; y: 11px; width: parent.width - 32px; height: 16px; text: "Arke 程序路径（留空自动查找）"; color: Theme.fg; font-size: 11px; }
+                        SettingField {
+                            x: 16px; y: 33px; width: parent.width - 124px; height: 34px;
+                            text <=> root.draft.arke-executable; label: "Arke 程序路径";
+                            placeholder: "自动查找 Arke.exe";
+                        }
+                        ActionButton {
+                            x: parent.width - 100px; y: 33px; width: 84px; height: 34px;
+                            text: "选择…"; text-size: 11px;
+                            enabled: root.enabled; activated => { root.choose-executable(); }
+                        }
+                        SettingHint { x: 16px; y: 76px; width: parent.width - 32px; height: 32px; text: "需要 Arke 正在运行且全盘索引已建立；Velo 仅调用其本地 API。"; }
+                    }
                 }
             }
 

@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::file_search::Provider;
 use super::{DataError, JsonDocument, Result, UnknownFields, defaults, overlay};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -21,6 +22,26 @@ pub struct Everything {
     pub executable: String,
     #[serde(flatten)]
     pub unknown: UnknownFields,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FileSearch {
+    /// `off`, `everything` or `arke`.
+    pub provider: String,
+    pub arke_executable: String,
+    #[serde(flatten)]
+    pub unknown: UnknownFields,
+}
+
+impl Default for FileSearch {
+    fn default() -> Self {
+        Self {
+            provider: "off".into(),
+            arke_executable: String::new(),
+            unknown: UnknownFields::new(),
+        }
+    }
 }
 
 impl Default for Search {
@@ -47,6 +68,7 @@ pub struct Config {
     pub filter_noise: bool,
     pub search: Search,
     pub everything: Everything,
+    pub file_search: FileSearch,
     pub custom_directories: Option<Vec<String>>,
     pub scan_program_files: bool,
     pub refresh_minutes: i64,
@@ -69,11 +91,25 @@ impl Default for Config {
             filter_noise: true,
             search: Search::default(),
             everything: Everything::default(),
+            file_search: FileSearch::default(),
             custom_directories: Some(Vec::new()),
             scan_program_files: true,
             refresh_minutes: 30,
             auto_check_updates: true,
             unknown: UnknownFields::new(),
+        }
+    }
+}
+
+impl Config {
+    /// Reads the new provider field, falling back to the pre-0.14.2
+    /// Everything enable flag for configurations written by older versions.
+    pub fn file_search_provider(&self) -> Provider {
+        match self.file_search.provider.as_str() {
+            "arke" => Provider::Arke,
+            "everything" => Provider::Everything,
+            "off" if self.everything.enabled => Provider::Everything,
+            _ => Provider::Off,
         }
     }
 }
@@ -106,6 +142,8 @@ impl JsonDocument for Config {
             .any(|dir| !Path::new(dir).is_absolute())
         {
             Some("custom directory is not absolute")
+        } else if !["off", "everything", "arke"].contains(&self.file_search.provider.as_str()) {
+            Some("invalid file_search.provider")
         } else if !self.everything.executable.is_empty()
             && (!Path::new(&self.everything.executable).is_absolute()
                 || !Path::new(&self.everything.executable)
@@ -113,6 +151,13 @@ impl JsonDocument for Config {
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("exe")))
         {
             Some("Everything executable path must be an absolute .exe")
+        } else if !self.file_search.arke_executable.is_empty()
+            && (!Path::new(&self.file_search.arke_executable).is_absolute()
+                || !Path::new(&self.file_search.arke_executable)
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("exe")))
+        {
+            Some("Arke executable path must be an absolute .exe")
         } else {
             None
         };
