@@ -24,7 +24,7 @@ Velo is an application launcher for **Windows 10 / 11 x64**, built with **Rust +
 
 The native UI and application logic run in a single process. Settings, the app index and usage history stay on your computer. A light or dark theme is available, with a list layout by default. This page accompanies the [primary Chinese documentation](README.md).
 
-> **v0.14.3** adds Arke as a file-search provider, selectable with Everything or Off in Settings. A local formal package has been built; installers are unsigned and were not uploaded to GitHub. [v0.14.3 release notes (Chinese)](docs/releases/0.14.3.md)
+> **v0.14.4 development build** lets pinned home items be reordered by dragging. Only a test build is produced; the [v0.14.3 local package](docs/releases/0.14.3.md) does not include drag reordering.
 
 ## Screenshots
 
@@ -64,7 +64,7 @@ See the [screenshot directory](docs/images/README.md) for more captures and prom
 - **Window and session**: drag the logo, title or empty header area to move the window. Hiding preserves the current page, search, unsaved settings and update progress.
 - **Application search**: Chinese, English, pinyin, initials, keywords, fuzzy matching and single-character typo tolerance. Ranking considers launch frequency, recent use and query history.
 - **Automatic indexing**: discovers Start menu, desktop, Windows Apps, Program Files and custom-directory apps; merges duplicates and optionally filters uninstall, help and update utilities.
-- **Quick access**: pin apps and folders to home. The All apps grid hides console tools such as `bash` and `go`, plus internal updaters, libraries and helpers under Program Files that have no Start menu or desktop entry. Right-click Hide removes any app from Home, and the same menu restores it after searching; Windows shortcuts remain searchable by Chinese, English, pinyin and abbreviations.
+- **Quick access**: pin apps and folders to home and drag pinned items to reorder them. The All apps grid hides console tools such as `bash` and `go`, plus internal updaters, libraries and helpers under Program Files that have no Start menu or desktop entry. Right-click Hide removes any app from Home, and the same menu restores it after searching; Windows shortcuts remain searchable by Chinese, English, pinyin and abbreviations.
 - **Result actions**: ranked list and grid views; context menus can launch, open the installation directory, run as administrator or pin an app.
 - **Custom items**: drag, select, or paste paths to add folders, `.exe`, `.lnk`, and `.url` files. Search for them by name or pin them to Home. Steam game shortcuts on the desktop or in the Start menu appear after an index refresh.
 - **Appearance and preferences**: light, dark or system theme, login startup, ranking weights and index refresh settings. The window has a thin outline that follows the theme and uses native rounded corners on Windows 11.

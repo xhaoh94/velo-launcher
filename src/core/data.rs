@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -59,6 +59,39 @@ impl ApplicationLibrary {
             }
         }
         next
+    }
+
+    pub fn with_pin_order(&self, ids: &[String]) -> Result<Self> {
+        let pins = self
+            .pinned
+            .as_ref()
+            .ok_or_else(|| DataError::new("reorder home pins", "no pinned items"))?;
+        if pins.len() != ids.len() {
+            return Err(DataError::new(
+                "reorder home pins",
+                "pin order length does not match",
+            ));
+        }
+        let mut by_id = BTreeMap::new();
+        for item in pins {
+            if by_id.insert(item.id.as_str(), item).is_some() {
+                return Err(DataError::new("reorder home pins", "duplicate pinned id"));
+            }
+        }
+        let mut seen = BTreeSet::new();
+        let mut ordered = Vec::with_capacity(ids.len());
+        for id in ids {
+            if !seen.insert(id.as_str()) {
+                return Err(DataError::new("reorder home pins", "duplicate order id"));
+            }
+            let item = by_id
+                .get(id.as_str())
+                .ok_or_else(|| DataError::new("reorder home pins", "unknown pinned id"))?;
+            ordered.push((*item).clone());
+        }
+        let mut next = self.clone();
+        next.pinned = Some(ordered);
+        Ok(next)
     }
 
     pub fn with_new_pin(&self, item: &AppItem) -> Result<Self> {
@@ -359,5 +392,54 @@ mod tests {
         assert!(restored.hidden.is_none());
         let bytes = serde_json::to_vec(&restored).expect("serialize restored library");
         assert!(!String::from_utf8(bytes).unwrap().contains("\"hidden\""));
+    }
+
+    #[test]
+    fn pinned_order_is_rewritten_by_id_and_rejects_incomplete_ids() {
+        let first = AppItem {
+            id: "first".into(),
+            name: "First".into(),
+            ..AppItem::default()
+        };
+        let second = AppItem {
+            id: "second".into(),
+            name: "Second".into(),
+            ..AppItem::default()
+        };
+        let third = AppItem {
+            id: "third".into(),
+            name: "Third".into(),
+            ..AppItem::default()
+        };
+        let library = ApplicationLibrary::empty()
+            .with_new_pin(&first)
+            .unwrap()
+            .with_new_pin(&second)
+            .unwrap()
+            .with_new_pin(&third)
+            .unwrap();
+        let reordered = library
+            .with_pin_order(&["third".into(), "first".into(), "second".into()])
+            .unwrap();
+        assert_eq!(
+            reordered
+                .pinned
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["third", "first", "second"]
+        );
+        assert!(
+            library
+                .with_pin_order(&["third".into(), "first".into()])
+                .is_err()
+        );
+        assert!(
+            library
+                .with_pin_order(&["third".into(), "missing".into(), "second".into()])
+                .is_err()
+        );
     }
 }

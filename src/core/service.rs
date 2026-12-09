@@ -122,6 +122,7 @@ pub enum InstallProgress {
 pub enum Manage {
     Save(Box<Config>),
     Pin(String, bool),
+    ReorderPins(Vec<String>),
     Hide(String, bool),
     SetFolderPinned(PathBuf, bool),
     Import(Vec<PathBuf>),
@@ -441,6 +442,7 @@ impl Runtime {
                                     Manage::Import(_) => "import",
                                     Manage::Delete(_) => "delete",
                                     Manage::Pin(..) | Manage::SetFolderPinned(..) => "pin",
+                                    Manage::ReorderPins(..) => "reorder_pins",
                                     Manage::Hide(..) => "hide",
                                     Manage::Backup => "backup",
                                     Manage::OpenBackups(_) => "open_backups",
@@ -870,6 +872,12 @@ fn manage(shared: &Shared, request: Manage) -> Result<String> {
                 "已取消固定"
             }
             .into()
+        }
+        Manage::ReorderPins(ids) => {
+            store
+                .library
+                .update(|library| library.with_pin_order(&ids))?;
+            "已调整固定项顺序".into()
         }
         Manage::Hide(id, hidden) => {
             store

@@ -329,9 +329,58 @@ export component ContentScroll inherits Rectangle {
 export component ResultTouchArea inherits TouchArea {
     callback hovered();
     callback context-menu();
+    callback drag-started();
+    callback drag-moved(length, length);
+    callback drag-ended(length, length);
+    in property <bool> draggable: false;
+    out property <bool> dragging: false;
+    out property <bool> suppress-click: false;
+    private property <length> press-x;
+    private property <length> press-y;
+    private property <length> drag-offset-x;
+    private property <length> drag-offset-y;
+    drag-reset := Timer {
+        interval: 160ms; running: false;
+        triggered => { self.running = false; root.suppress-click = false; }
+    }
     mouse-cursor: pointer;
-    // Slint's moved callback only runs during a pointer grab.
+    // Slint's moved callback only runs during a pointer grab. Dragging is
+    // opt-in so the same primitive can still serve plain result rows.
     pointer-event(event) => {
+        if event.kind == PointerEventKind.down
+            && event.button == PointerEventButton.left
+            && root.draggable {
+            root.press-x = self.mouse-x;
+            root.press-y = self.mouse-y;
+            root.dragging = false;
+            root.suppress-click = false;
+            drag-reset.running = false;
+        }
+        if event.kind == PointerEventKind.move && self.pressed && root.draggable {
+            if !root.dragging {
+                let dx = self.mouse-x - root.press-x;
+                let dy = self.mouse-y - root.press-y;
+                if dx > 4px || dx < -4px || dy > 4px || dy < -4px {
+                    root.dragging = true;
+                    root.suppress-click = true;
+                    root.drag-started();
+                }
+            }
+            if root.dragging {
+                root.drag-offset-x = self.mouse-x - root.press-x;
+                root.drag-offset-y = self.mouse-y - root.press-y;
+                root.drag-moved(root.drag-offset-x, root.drag-offset-y);
+            }
+        }
+        if event.kind == PointerEventKind.up
+            && event.button == PointerEventButton.left
+            && root.dragging {
+            root.drag-offset-x = self.mouse-x - root.press-x;
+            root.drag-offset-y = self.mouse-y - root.press-y;
+            root.drag-ended(root.drag-offset-x, root.drag-offset-y);
+            root.dragging = false;
+            drag-reset.running = true;
+        }
         if event.kind == PointerEventKind.move && self.has-hover {
             root.hovered();
         } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
@@ -348,16 +397,23 @@ export component AppTile inherits Rectangle {
     in property <int> order;
     in property <bool> animate-entry: true;
     in property <bool> grid: false;
+    in property <bool> reorderable: false;
+    in property <int> reorder-index: 0;
+    in property <bool> interactive: true;
+    in property <bool> dragging: false;
     callback hovered(string);
     callback chosen(string);
     callback context-menu(string);
     callback pin-toggled(string);
+    callback reorder-started(int);
+    callback reorder-moved(int, length, length);
+    callback reorder-ended(int, length, length);
     private property <float> entry: root.entered ? 1 : 0;
     private property <length> lift: !Theme.reduce-motion && touch.has-hover ? -2px : 0px;
     private property <length> base-icon-size: root.grid ? Theme.grid-icon-size : Theme.app-icon-size;
     // Bitmaps are prepared at their physical display size to keep small edges crisp.
     private property <length> icon-size: root.item.icon.width == 0 && !Theme.reduce-motion && touch.has-hover ? root.base-icon-size * 1.08 : root.base-icon-size;
-    private property <float> press-scale: !Theme.reduce-motion && touch.pressed ? 0.96 : 1;
+    private property <float> press-scale: !Theme.reduce-motion && touch.pressed && !root.dragging ? 0.96 : root.dragging ? 1.025 : 1;
     animate entry {
         duration: Theme.reduce-motion || !root.animate-entry ? 0ms : 360ms;
         delay: Theme.reduce-motion || !root.animate-entry || !root.entered ? 0ms : root.order * 24ms;
@@ -366,7 +422,7 @@ export component AppTile inherits Rectangle {
     animate lift, press-scale { duration: Theme.reduce-motion ? 0ms : 220ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     animate icon-size { duration: Theme.reduce-motion ? 0ms : 280ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     height: root.grid ? 100px : 89px;
-    opacity: Theme.reduce-motion ? 1 : root.entry;
+    opacity: root.dragging ? 0.24 : (Theme.reduce-motion ? 1 : root.entry);
     background: transparent;
     Rectangle {
         x: (parent.width - self.width) / 2;
@@ -377,7 +433,9 @@ export component AppTile inherits Rectangle {
         border-width: 1px;
         border-color: root.selected ? Theme.accent-line : transparent;
         background: root.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
-        drop-shadow-blur: root.selected ? 12px : 0px; drop-shadow-offset-y: root.selected ? 3px : 0px; drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: root.selected || root.dragging ? 16px : 0px;
+        drop-shadow-offset-y: root.selected || root.dragging ? 4px : 0px;
+        drop-shadow-color: Theme.shadow;
         animate background, border-color { duration: Theme.reduce-motion ? 0ms : 180ms; }
         LauncherIcon {
             width: Theme.reduce-motion ? root.base-icon-size : root.icon-size;
@@ -397,8 +455,13 @@ export component AppTile inherits Rectangle {
         }
     }
     touch := ResultTouchArea {
+        enabled: root.interactive;
+        draggable: root.reorderable;
+        drag-started => { root.reorder-started(root.reorder-index); }
+        drag-moved(x, y) => { root.reorder-moved(root.reorder-index, root.x + x, root.y + y); }
+        drag-ended(x, y) => { root.reorder-ended(root.reorder-index, root.x + x, root.y + y); }
         hovered => { root.hovered(root.item.id); }
-        clicked => { root.chosen(root.item.id); }
+        clicked => { if !touch.suppress-click { root.chosen(root.item.id); } }
         context-menu => { root.context-menu(root.item.id); }
         // The pin target stays inside the tile's hover area while taking its own clicks.
         if root.pinnable: Rectangle {
@@ -424,14 +487,33 @@ export component HomeSection inherits Rectangle {
     in property <[LauncherItem]> items;
     in property <string> selected-id;
     in property <bool> entered;
+    in property <bool> reorderable: false;
     callback hovered(string);
     callback chosen(string);
     callback context-menu(string);
     callback pin-toggled(string);
+    callback reordered(int, int);
     out property <length> tile-height: 89px;
     private property <length> tile-gap: 7px;
+    private property <length> tile-width: (root.width - (root.columns - 1) * root.tile-gap) / root.columns;
+    private property <int> drag-from: -1;
+    private property <int> drag-target: -1;
+    private property <length> drag-x;
+    private property <length> drag-y;
+    private property <bool> drag-active: false;
     public pure function tile-top(index: int) -> length {
         return 26px + Math.floor(index / root.columns) * (root.tile-height + root.tile-gap);
+    }
+    public pure function tile-left(index: int) -> length {
+        return Math.mod(index, root.columns) * (root.tile-width + root.tile-gap);
+    }
+    function target-index(x: length, y: length) -> int {
+        if root.items.length == 0 { return 0; }
+        return clamp(
+            Math.floor((y + root.tile-height / 2) / (root.tile-height + root.tile-gap)) * root.columns
+                + Math.floor((x + root.tile-width / 2) / (root.tile-width + root.tile-gap)),
+            0,
+            root.items.length - 1);
     }
     height: !root.visible ? 0px
         : 26px + (root.items.length == 0 && root.empty-message != "" ? 51px
@@ -452,21 +534,69 @@ export component HomeSection inherits Rectangle {
         Text { x: 16px; y: 15px; width: parent.width - 32px; height: 20px; text: root.empty-message; font-size: 11px; color: Theme.muted; }
     }
     for item[index] in root.items: AppTile {
-        width: (parent.width - (root.columns - 1) * root.tile-gap) / root.columns;
-        x: self.order * (self.width + root.tile-gap);
+        width: root.tile-width;
+        x: root.tile-left(index);
         y: root.tile-top(index);
         height: root.tile-height;
         item: item;
         selected: root.selected-id == item.id;
         entered: root.entered;
         order: Math.mod(index, root.columns);
+        reorderable: root.reorderable;
+        reorder-index: index;
+        dragging: root.drag-active && index == root.drag-from;
         hovered(id) => { root.hovered(id); }
         chosen(id) => { root.chosen(id); }
         context-menu(id) => { root.context-menu(id); }
         pin-toggled(id) => { root.pin-toggled(id); }
+        reorder-started(index) => {
+            root.drag-from = index;
+            root.drag-target = index;
+            root.drag-x = root.tile-left(index);
+            root.drag-y = root.tile-top(index);
+            root.drag-active = true;
+        }
+        reorder-moved(index, x, y) => {
+            root.drag-x = x;
+            root.drag-y = y;
+            root.drag-target = root.target-index(x, y);
+        }
+        reorder-ended(index, x, y) => {
+            let target = root.target-index(x, y);
+            root.drag-active = false;
+            if target != index {
+                root.reordered(index, target);
+            }
+            root.drag-from = -1;
+            root.drag-target = -1;
+        }
+    }
+    // The target slot stays visible under the pointer while the original
+    // tile is dimmed. The ghost is declared last so it paints above siblings.
+    if root.drag-active && root.drag-target != root.drag-from: Rectangle {
+        x: root.tile-left(root.drag-target);
+        y: root.tile-top(root.drag-target);
+        width: root.tile-width;
+        height: root.tile-height;
+        border-radius: 12px;
+        border-width: 2px;
+        border-color: Theme.accent;
+        background: Theme.selected;
+    }
+    if root.drag-active && root.drag-from >= 0: AppTile {
+        x: root.drag-x;
+        y: root.drag-y;
+        width: root.tile-width;
+        height: root.tile-height;
+        item: root.items[root.drag-from];
+        entered: true;
+        selected: false;
+        pinnable: false;
+        interactive: false;
+        animate-entry: false;
+        order: 0;
     }
 }
-
 export component ResultRow inherits Rectangle {
     in property <bool> pinnable: true;
     in property <LauncherItem> item;

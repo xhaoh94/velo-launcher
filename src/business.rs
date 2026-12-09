@@ -147,6 +147,12 @@ impl Controller {
             }
         });
         let weak = Rc::downgrade(&controller);
+        app.on_pin_reordered(move |from, to| {
+            if let Some(controller) = weak.upgrade() {
+                controller.reorder_pins(from, to);
+            }
+        });
+        let weak = Rc::downgrade(&controller);
         app.on_settings_requested(move || {
             if let Some(controller) = weak.upgrade() {
                 controller.settings();
@@ -467,6 +473,9 @@ impl Controller {
                                 "add home pin" => "首页最多固定 200 项，请取消一项固定后重试",
                                 "pin folder path" | "read pinned folder" => {
                                     "无法固定文件夹，请检查路径或访问权限后重试"
+                                }
+                                "reorder home pins" => {
+                                    "固定项已有变化，无法调整顺序；请回到首页后重试"
                                 }
                                 _ => "操作未完成，原文件已保留；请检查文件或目录权限后重试",
                             };
@@ -1146,6 +1155,57 @@ impl Controller {
             _ => {}
         }
         app.invoke_native_interaction_finished();
+    }
+
+    fn reorder_pins(&self, from: i32, to: i32) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        if !app.get_presented()
+            || !app.get_is_home()
+            || app.get_native_dialog_active()
+            || app.get_management_busy()
+        {
+            return;
+        }
+        let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
+            return;
+        };
+        let pinned = app.get_pinned_items();
+        if from >= pinned.row_count() || to >= pinned.row_count() || from == to {
+            return;
+        }
+        let mut visible_ids = pinned
+            .iter()
+            .map(|item| item.id.to_string())
+            .collect::<Vec<_>>();
+        let moved = visible_ids.remove(from);
+        visible_ids.insert(to, moved);
+        let snapshot = self.snapshot.borrow();
+        let Some(snapshot) = snapshot.as_ref() else {
+            return;
+        };
+        let Some(full_pins) = snapshot.library.pinned.as_ref() else {
+            return;
+        };
+        let visible_set = visible_ids.iter().cloned().collect::<BTreeSet<_>>();
+        let mut ticks = visible_ids.iter();
+        let mut ordered = full_pins
+            .iter()
+            .map(|item| item.id.clone())
+            .collect::<Vec<_>>();
+        for id in &mut ordered {
+            if visible_set.contains(id)
+                && let Some(next) = ticks.next()
+            {
+                *id = next.clone();
+            }
+        }
+        if ticks.next().is_some() {
+            return;
+        }
+        let runtime = self.runtime.borrow();
+        request_management(&app, &runtime, Manage::ReorderPins(ordered));
     }
 
     fn toggle_pin(&self, id: &str) {

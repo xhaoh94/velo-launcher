@@ -43,6 +43,29 @@ pub(crate) fn click(app: &AppWindow, x: f32, y: f32) {
     }
 }
 
+fn drag(app: &AppWindow, from: (f32, f32), to: (f32, f32)) {
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(from.0, from.1),
+    });
+    app.window().dispatch_event(WindowEvent::PointerPressed {
+        position: LogicalPosition::new(from.0, from.1),
+        button: PointerEventButton::Left,
+    });
+    for step in 1..=8 {
+        let t = step as f32 / 8.0;
+        app.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(
+                from.0 + (to.0 - from.0) * t,
+                from.1 + (to.1 - from.1) * t,
+            ),
+        });
+    }
+    app.window().dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(to.0, to.1),
+        button: PointerEventButton::Left,
+    });
+}
+
 pub fn run(app: &AppWindow, confirmations: &confirmations::Controller) -> Result<(), String> {
     app.set_reduce_motion(true);
     app.invoke_clear_input();
@@ -72,6 +95,24 @@ pub fn run(app: &AppWindow, confirmations: &confirmations::Controller) -> Result
         columns == 8 && app.invoke_columns_for_width(640.0) == 6,
         "launcher_grid_columns_adapt_to_work_area",
     )?;
+    let reordered = Rc::new(Cell::new(None));
+    let reorder_seen = reordered.clone();
+    app.on_pin_reordered(move |from, to| reorder_seen.set(Some((from, to))));
+    let tile_width =
+        (app.get_viewport_width() - 44.0 - (columns as f32 - 1.0) * 7.0) / columns as f32;
+    let tile_y = 79.0 + 24.0 + 26.0 + 44.5;
+    drag(
+        app,
+        (22.0 + tile_width / 2.0, tile_y),
+        (22.0 + tile_width + 7.0 + tile_width / 2.0, tile_y),
+    );
+    check(
+        reordered.get() == Some((0, 1)),
+        "pinned_tile_drag_emits_reorder",
+    )?;
+    app.set_selected_id(first.clone());
+    app.set_home_scroll_y(0.0);
+    app.invoke_layout_changed();
     let all = app.get_all_items();
     let last_row_start = (all.row_count() - 1) / columns * columns;
     let last_row_first = all.row_data(last_row_start).unwrap().id;

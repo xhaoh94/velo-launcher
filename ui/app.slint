@@ -125,6 +125,7 @@ export component AppWindow inherits Window {
     out property <bool> licenses-expanded: settings.licenses-expanded;
     pure callback hotkey-parts(string) -> [string];
     callback item-pin-toggled(string);
+    callback pin-reordered(int, int);
     in property <string> update-message;
     in property <string> update-notes;
     in property <string> update-release-label;
@@ -438,15 +439,17 @@ export component AppWindow inherits Window {
                 background: transparent;
                 pinned := HomeSection {
                     x: 22px; y: 24px; width: parent.width - 44px;
-                    title: "已固定"; items: root.pinned-items;
+                    title: "已固定"; hint: "拖动调整顺序"; items: root.pinned-items;
                     columns: root.grid-columns;
                     visible: root.pinned-items.length > 0;
+                    reorderable: true;
                     selected-id: root.selected-id;
                     entered: root.presented && root.is-home;
                     hovered(id) => { root.selected-id = id; }
                     chosen(id) => { root.item-chosen(id); }
                     context-menu(id) => { root.application-menu(id); }
                     pin-toggled(id) => { root.item-pin-toggled(id); }
+                    reordered(from, to) => { root.pin-reordered(from, to); }
                 }
                 frequent := HomeSection {
                     x: 22px; y: pinned.y + pinned.height + (root.pinned-items.length > 0 ? 20px : 0px); width: parent.width - 44px;
