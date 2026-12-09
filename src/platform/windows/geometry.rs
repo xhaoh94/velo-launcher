@@ -72,6 +72,21 @@ pub struct Layout {
     pub dpi: u32,
 }
 
+/// Returns true when the cursor sits on a different monitor than `native`.
+/// The window keeps the monitor it was last placed on even while hidden, so a
+/// hotkey on another screen must force a fresh, cursor-centred layout.
+pub fn cursor_left_window_monitor(native: NativeWindow) -> bool {
+    let mut point = POINT::default();
+    // SAFETY: `point` is writable and `native` owns a live HWND.
+    unsafe {
+        if GetCursorPos(&mut point) == 0 {
+            return false;
+        }
+        MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST)
+            != MonitorFromWindow(native.hwnd(), MONITOR_DEFAULTTONEAREST)
+    }
+}
+
 pub(crate) fn monitor_work_area(monitor: HMONITOR) -> Option<(Bounds, u32)> {
     let mut info = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,

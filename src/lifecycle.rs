@@ -17,6 +17,7 @@ use crate::platform::windows::{
     desktop, geometry,
     hotkey::{self, Key, Service},
     instance::Identity,
+    virtual_desktop,
     window::NativeWindow,
 };
 
@@ -421,6 +422,17 @@ impl Controller {
         let Some(app) = self.app.upgrade() else {
             return;
         };
+        // Follow the cursor's virtual desktop and monitor before laying out and
+        // showing, so a hotkey on another desktop/screen lands where the user is
+        // looking instead of the primary monitor or the stale desktop.
+        if let Some(native) = self.native.get() {
+            if virtual_desktop::follow_cursor_desktop(native) {
+                self.log("virtual_desktop", "action=moved_to_active_desktop");
+            }
+            if geometry::cursor_left_window_monitor(native) {
+                self.positioned.set(false);
+            }
+        }
         self.update_layout("show");
         app.set_presented(true);
         if let Err(error) = app.show() {

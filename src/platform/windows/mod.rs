@@ -12,4 +12,5 @@ pub mod preferences;
 pub mod shell;
 pub mod system_tools;
 pub mod updater;
+pub mod virtual_desktop;
 pub mod window;
