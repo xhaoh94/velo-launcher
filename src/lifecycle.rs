@@ -483,6 +483,11 @@ impl Controller {
         self.record(false);
         app.set_presented(false);
         app.invoke_show_import(false);
+        // Closing the window leaves the settings panel behind otherwise: the
+        // next show() would reopen the panel instead of returning to home.
+        // Run this after show-import(false), which can restore the panel when
+        // returning from the custom-items editor.
+        app.invoke_show_appearance(false);
         app.set_drop_hovering(false);
         app.set_native_focused(false);
         app.set_native_composing(false);

@@ -190,11 +190,9 @@ impl Controller {
                     "settings_sidebar_switches_page",
                 )?;
                 crate::interaction_probe::click(app, 100.0, 185.0);
-                self.check(app.get_settings_tab() == 2, "settings_sidebar_search_page")?;
+                self.check(app.get_settings_tab() == 2, "settings_sidebar_index_page")?;
                 crate::interaction_probe::click(app, 100.0, 227.0);
-                self.check(app.get_settings_tab() == 3, "settings_sidebar_index_page")?;
-                crate::interaction_probe::click(app, 100.0, 269.0);
-                self.check(app.get_settings_tab() == 4, "settings_sidebar_update_page")?;
+                self.check(app.get_settings_tab() == 3, "settings_sidebar_update_page")?;
                 crate::interaction_probe::click(app, 100.0, 101.0);
                 self.check(app.get_settings_tab() == 0, "settings_sidebar_general_page")?;
                 let startup = app.get_settings_draft().startup;
@@ -208,13 +206,15 @@ impl Controller {
                     app.get_settings_draft().startup == startup,
                     "settings_toggle_row_can_flip_back",
                 )?;
-                crate::interaction_probe::click(app, 100.0, 143.0);
-                crate::interaction_probe::click(app, 100.0, 158.0);
+                crate::interaction_probe::click(app, 703.0, 270.0);
                 self.check(
-                    app.get_settings_tab() == 1 && app.get_settings_draft().theme == 0,
-                    "settings_theme_card_updates_draft",
+                    app.get_settings_tab() == 0 && app.get_settings_draft().theme == 2,
+                    "settings_theme_segment_updates_draft",
                 )?;
-                crate::interaction_probe::click(app, 100.0, 101.0);
+                crate::interaction_probe::click(app, 763.0, 270.0);
+                self.check(app.get_settings_draft().theme == 1, "settings_theme_light_segment")?;
+                crate::interaction_probe::click(app, 642.0, 270.0);
+                self.check(app.get_settings_draft().theme == 0, "settings_theme_system_segment")?;
                 self.picture(app, "settings-light.png".into())?;
                 app.set_dark_theme(true);
                 self.stage.set(11);
@@ -393,17 +393,17 @@ impl Controller {
             29 => {
                 self.check(
                     !app.get_presented()
-                        && app.get_appearance_open()
+                        && !app.get_appearance_open()
                         && app.get_settings_draft().weight == "2",
-                    "hide_preserves_settings_draft",
+                    "hide_closes_settings_and_preserves_draft",
                 )?;
                 let toggle = crate::platform::windows::desktop::Event::Toggle as i32;
                 app.invoke_desktop_event(toggle);
                 self.check(
                     app.get_presented()
-                        && app.get_appearance_open()
+                        && !app.get_appearance_open()
                         && app.get_settings_draft().weight == "2",
-                    "tray_show_preserves_settings_draft",
+                    "tray_show_returns_home_and_preserves_draft",
                 )?;
                 app.invoke_desktop_event(toggle);
                 self.check(!app.get_presented(), "tray_second_activation_hides")?;

@@ -99,6 +99,64 @@ export component ToggleSwitch inherits Rectangle {
     accessible-action-default => { if root.enabled && root.interactive { root.checked = !root.checked; } }
 }
 
+// A compact segmented selector for a handful of mutually exclusive choices.
+export component SegmentedControl inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current-index;
+    in property <bool> enabled: true;
+    callback selected(int);
+    height: 32px;
+    border-radius: 8px;
+    background: Theme.segment;
+    private property <length> slot-width: (root.width - 4px) / max(1, root.options.length);
+
+    // The active pill is painted below the labels so their transparent
+    // rectangles let it show through while still taking clicks.
+    Rectangle {
+        x: 2px + root.current-index * root.slot-width;
+        y: 2px;
+        width: root.slot-width;
+        height: parent.height - 4px;
+        border-radius: 6px;
+        background: Theme.segment-active;
+        drop-shadow-blur: 5px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #1d4b8218;
+        animate x { duration: Theme.reduce-motion ? 0ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+    for option[index] in root.options: Rectangle {
+        x: 2px + index * root.slot-width;
+        y: 2px;
+        width: root.slot-width;
+        height: parent.height - 4px;
+        Text {
+            width: parent.width; height: parent.height;
+            text: option;
+            font-size: 11px;
+            font-weight: index == root.current-index ? 600 : 400;
+            color: index == root.current-index ? Theme.fg : Theme.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { focus.focus(); root.selected(index); }
+        }
+    }
+    focus := FocusScope {
+        width: 0px; height: 0px;
+        focus-on-tab-navigation: true;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow { root.selected(max(0, root.current-index - 1)); return accept; }
+            if event.text == Key.RightArrow { root.selected(min(root.options.length - 1, root.current-index + 1)); return accept; }
+            return reject;
+        }
+    }
+    accessible-role: combobox;
+    accessible-value: root.options[root.current-index];
+}
+
 // A settings row intentionally has no decorative leading icon. The label,
 // description and one control on the right are enough to scan the page.
 export component SettingToggleRow inherits Rectangle {

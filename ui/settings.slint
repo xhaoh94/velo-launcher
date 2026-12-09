@@ -1,6 +1,6 @@
 import { AboutSlint } from "std-widgets.slint";
 import { ActionButton, ContentScroll, Glyph, SurfaceBackground, Theme } from "components.slint";
-import { LicenseEntry, SettingActionRow, SettingField, SettingGroupLabel, SettingHint, SettingNavItem, SettingSelect, SettingToggleRow, ThemeOptionCard } from "settings-controls.slint";
+import { LicenseEntry, SegmentedControl, SettingActionRow, SettingField, SettingGroupLabel, SettingHint, SettingNavItem, SettingSelect, SettingToggleRow } from "settings-controls.slint";
 export { LicenseEntry } from "settings-controls.slint";
 
 export struct SettingsDraft {
@@ -15,7 +15,7 @@ export component SettingsPanel inherits FocusScope {
     in-out property <SettingsDraft> draft;
     in-out property <string> hotkey;
     in property <[string]> hotkey-keys;
-    // 0 = 常规, 1 = 外观, 2 = 搜索与文件, 3 = 应用索引, 4 = 更新与关于.
+    // 0 = 常规, 1 = 搜索与文件, 2 = 应用索引, 3 = 更新与关于.
     in-out property <int> tab: 0;
     in-out property <length> scroll-y <=> body.content-y;
     in property <string> current-hotkey;
@@ -40,7 +40,7 @@ export component SettingsPanel inherits FocusScope {
     in property <bool> update-progress-visible;
     in property <string> update-progress-detail;
 
-    private property <int> page: root.tab < 0 ? 0 : root.tab > 4 ? 4 : root.tab;
+    private property <int> page: root.tab < 0 ? 0 : root.tab > 3 ? 3 : root.tab;
     private property <bool> licenses-open: false;
     private property <int> theme-choice: root.draft.theme == 0 ? 0 : root.draft.theme == 2 ? 1 : 2;
     private property <length> body-height: max(1px, root.height - 128px);
@@ -51,10 +51,9 @@ export component SettingsPanel inherits FocusScope {
             : (root.update-notes != "" ? 216px : 144px);
     private property <length> file-card-height: root.draft.file-search-provider == 0 ? 112px : 172px;
     private property <length> page-height:
-        root.page == 0 ? 336px :
-        root.page == 1 ? 252px :
-        root.page == 2 ? 224px + root.file-card-height :
-        root.page == 3 ? 320px :
+        root.page == 0 ? 414px :
+        root.page == 1 ? 224px + root.file-card-height :
+        root.page == 2 ? 320px :
         302px + root.update-card-height + (root.licenses-open ? 8px + root.license-height : 0px);
     private property <bool> can-save: root.enabled && !root.busy && !root.recording && !root.update-busy;
     private property <length> index-column-width: (root.width - 264px) / 2;
@@ -120,23 +119,18 @@ export component SettingsPanel inherits FocusScope {
         }
         SettingNavItem {
             x: 12px; y: 124px; width: parent.width - 24px;
-            title: "外观"; icon-key: "image"; active: root.page == 1;
+            title: "搜索与文件"; icon-key: "search"; active: root.page == 1;
             activated => { root.tab = 1; }
         }
         SettingNavItem {
             x: 12px; y: 166px; width: parent.width - 24px;
-            title: "搜索与文件"; icon-key: "search"; active: root.page == 2;
+            title: "应用索引"; icon-key: "folder"; active: root.page == 2;
             activated => { root.tab = 2; }
         }
         SettingNavItem {
             x: 12px; y: 208px; width: parent.width - 24px;
-            title: "应用索引"; icon-key: "folder"; active: root.page == 3;
+            title: "更新与关于"; icon-key: "download"; active: root.page == 3;
             activated => { root.tab = 3; }
-        }
-        SettingNavItem {
-            x: 12px; y: 250px; width: parent.width - 24px;
-            title: "更新与关于"; icon-key: "download"; active: root.page == 4;
-            activated => { root.tab = 4; }
         }
 
         Rectangle { x: 18px; y: parent.height - 52px; width: parent.width - 36px; height: 1px; background: Theme.border; }
@@ -153,12 +147,12 @@ export component SettingsPanel inherits FocusScope {
         TouchArea { pointer-event(event) => { if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { root.drag(); } } }
         Text {
             x: 28px; y: 13px; width: parent.width - 116px; height: 24px;
-            text: root.page == 0 ? "常规" : root.page == 1 ? "外观" : root.page == 2 ? "搜索与文件" : root.page == 3 ? "应用索引" : "更新与关于";
+            text: root.page == 0 ? "常规" : root.page == 1 ? "搜索与文件" : root.page == 2 ? "应用索引" : "更新与关于";
             color: Theme.fg; font-size: 19px; font-weight: 700;
         }
         Text {
             x: 28px; y: 39px; width: parent.width - 116px; height: 16px;
-            text: root.page == 0 ? "启动、窗口行为与全局快捷键" : root.page == 1 ? "选择 Velo 的界面明暗模式" : root.page == 2 ? "匹配方式、历史排序与文件搜索来源" : root.page == 3 ? "扫描范围、自定义目录与索引维护" : "软件更新、版本信息与开源许可";
+            text: root.page == 0 ? "启动、窗口行为、外观主题与全局快捷键" : root.page == 1 ? "匹配方式、历史排序与文件搜索来源" : root.page == 2 ? "扫描范围、自定义目录与索引维护" : "软件更新、版本信息与开源许可";
             color: Theme.muted; font-size: 11px; overflow: elide;
         }
         close-button := Rectangle {
@@ -211,9 +205,30 @@ export component SettingsPanel inherits FocusScope {
                     }
                 }
 
-                SettingGroupLabel { x: 28px; y: 176px; width: parent.width - 56px; text: "全局快捷键"; }
                 Rectangle {
-                    x: 28px; y: 200px; width: parent.width - 56px; height: 112px;
+                    x: 28px; y: 172px; width: parent.width - 56px; height: 68px;
+                    border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
+                    Glyph { x: 16px; y: 23px; width: 22px; height: 22px; icon-key: "palette"; colorize: Theme.accent; }
+                    Text {
+                        x: 50px; y: 14px; width: parent.width - 264px; height: 18px;
+                        text: "外观主题"; color: Theme.fg; font-size: 13px; font-weight: 600; overflow: elide;
+                    }
+                    Text {
+                        x: 50px; y: 34px; width: parent.width - 264px; height: 16px;
+                        text: "跟随系统会随 Windows 明暗模式自动切换"; color: Theme.muted; font-size: 11px; overflow: elide;
+                    }
+                    SegmentedControl {
+                        x: parent.width - 202px; y: 18px; width: 186px;
+                        options: ["跟随系统", "深色", "浅色"];
+                        current-index: root.theme-choice;
+                        enabled: root.enabled;
+                        selected(index) => { root.draft.theme = index == 0 ? 0 : index == 1 ? 2 : 1; }
+                    }
+                }
+
+                SettingGroupLabel { x: 28px; y: 260px; width: parent.width - 56px; text: "全局快捷键"; }
+                Rectangle {
+                    x: 28px; y: 284px; width: parent.width - 56px; height: 112px;
                     border-radius: 9px; border-width: 1px; border-color: Theme.border; background: Theme.surface;
                     Text { x: 16px; y: 14px; width: parent.width - 260px; height: 18px; text: "呼出快捷键"; color: Theme.fg; font-size: 13px; font-weight: 600; }
                     Text { x: 16px; y: 33px; width: parent.width - 260px; height: 16px; text: "点击更改后按下组合键"; color: Theme.muted; font-size: 11px; overflow: elide; }
@@ -241,38 +256,9 @@ export component SettingsPanel inherits FocusScope {
                 }
             }
 
-            // ── 外观 ─────────────────────────────────────────────────────
-            Rectangle {
-                visible: root.page == 1;
-                x: 0px; y: 0px; width: parent.width; height: root.page-height;
-                SettingGroupLabel { x: 28px; y: 20px; width: parent.width - 56px; text: "主题"; }
-                ThemeOptionCard {
-                    x: 28px; y: 44px; width: (parent.width - 80px) / 3;
-                    theme-index: 0; title: "跟随系统"; subtitle: "随 Windows 自动切换";
-                    selected: root.draft.theme == 0;
-                    chosen => { root.draft.theme = 0; }
-                }
-                ThemeOptionCard {
-                    x: 28px + (parent.width - 80px) / 3 + 12px; y: 44px; width: (parent.width - 80px) / 3;
-                    theme-index: 1; title: "深色"; subtitle: "炭灰底色，银灰强调";
-                    selected: root.draft.theme == 2;
-                    chosen => { root.draft.theme = 2; }
-                }
-                ThemeOptionCard {
-                    x: parent.width - 28px - (parent.width - 80px) / 3; y: 44px; width: (parent.width - 80px) / 3;
-                    theme-index: 2; title: "浅色"; subtitle: "Windows 蓝，轻盈层次";
-                    selected: root.draft.theme == 1;
-                    chosen => { root.draft.theme = 1; }
-                }
-                SettingHint {
-                    x: 28px; y: 188px; width: parent.width - 56px; height: 34px;
-                    text: "跟随系统会使用 Windows 应用的明暗模式。更改在点击“保存设置”后生效。";
-                }
-            }
-
             // ── 搜索与文件 ───────────────────────────────────────────────
             Rectangle {
-                visible: root.page == 2;
+                visible: root.page == 1;
                 x: 0px; y: 0px; width: parent.width; height: root.page-height;
                 SettingGroupLabel { x: 28px; y: 20px; width: parent.width - 56px; text: "搜索匹配"; }
                 Rectangle {
@@ -347,7 +333,7 @@ export component SettingsPanel inherits FocusScope {
 
             // ── 应用索引 ─────────────────────────────────────────────────
             Rectangle {
-                visible: root.page == 3;
+                visible: root.page == 2;
                 x: 0px; y: 0px; width: parent.width; height: root.page-height;
                 SettingGroupLabel { x: 28px; y: 20px; width: root.index-column-width; text: "扫描范围"; }
                 Rectangle {
@@ -418,7 +404,7 @@ export component SettingsPanel inherits FocusScope {
 
             // ── 更新与关于 ───────────────────────────────────────────────
             Rectangle {
-                visible: root.page == 4;
+                visible: root.page == 3;
                 x: 0px; y: 0px; width: parent.width; height: root.page-height;
                 SettingGroupLabel { x: 28px; y: 20px; width: parent.width - 56px; text: "软件更新"; }
                 Rectangle {

@@ -443,6 +443,7 @@ export component AppWindow inherits Window {
                     columns: root.grid-columns;
                     visible: root.pinned-items.length > 0;
                     reorderable: true;
+                    pinnable: false;
                     selected-id: root.selected-id;
                     entered: root.presented && root.is-home;
                     hovered(id) => { root.selected-id = id; }

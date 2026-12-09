@@ -34,6 +34,8 @@ struct ThemePalette {
     primary: color,
     primary-hover: color,
     primary-ink: color,
+    segment: color,
+    segment-active: color,
 }
 
 export global Theme {
@@ -47,12 +49,14 @@ export global Theme {
         window-border: #b7c5d6, selected: #e7f1ff, accent: #0067c0,
         field: #ffffff, surface: #ffffff, hover: #edf3fb, accent-line: #b4d5ff,
         primary: #0078d4, primary-hover: #0067c0, primary-ink: white,
+        segment: #eef1f5, segment-active: #ffffff,
     };
     out property <ThemePalette> dark-palette: {
         bg: #202020, fg: #f5f5f5, muted: #c0c0c0, border: #424242,
         window-border: #585858, selected: #393939, accent: #c9d5e1,
         field: #2e2e2e, surface: #272727, hover: #303030, accent-line: #848484,
         primary: #c9d5e1, primary-hover: #b8c6d4, primary-ink: #1b252f,
+        segment: #383838, segment-active: #525252,
     };
     private property <ThemePalette> palette: dark ? dark-palette : light-palette;
     out property <color> bg: palette.bg;
@@ -69,6 +73,8 @@ export global Theme {
     out property <color> primary: palette.primary;
     out property <color> primary-hover: palette.primary-hover;
     out property <color> primary-ink: palette.primary-ink;
+    out property <color> segment: palette.segment;
+    out property <color> segment-active: palette.segment-active;
     out property <color> shadow: dark ? #00000020 : #1d4b8210;
     out property <color> dialog-scrim: dark ? #000000a6 : #172c4b59;
     out property <color> danger: dark ? #b9384c : #b32c3d;
@@ -119,8 +125,9 @@ export component Glyph inherits Image {
     : icon-key == "board" ? @image-url("assets/fluent/ic_fluent_developer_board_24_regular.svg")
     : icon-key == "apps" ? @image-url("assets/fluent/ic_fluent_apps_24_regular.svg")
     : icon-key == "search" ? @image-url("assets/fluent/ic_fluent_search_20_regular.svg")
-    : icon-key == "star" ? @image-url("assets/fluent/ic_fluent_star_16_regular.svg")
-    : icon-key == "pinned" ? @image-url("assets/fluent/ic_fluent_star_16_filled.svg")
+    : icon-key == "pin" ? @image-url("assets/fluent/ic_fluent_pin_16_regular.svg")
+    : icon-key == "pinned" ? @image-url("assets/fluent/ic_fluent_pin_16_filled.svg")
+    : icon-key == "palette" ? @image-url("assets/fluent/ic_fluent_color_20_regular.svg")
     : icon-key == "refresh" ? @image-url("assets/fluent/ic_fluent_arrow_clockwise_20_regular.svg")
     : icon-key == "plus" ? @image-url("assets/fluent/ic_fluent_add_20_regular.svg")
     : icon-key == "enter" ? @image-url("assets/fluent/ic_fluent_arrow_enter_left_20_regular.svg")
@@ -467,7 +474,7 @@ export component AppTile inherits Rectangle {
         if root.pinnable: Rectangle {
             visible: root.item.pinned || root.selected || touch.has-hover;
             x: parent.width - 23px; y: 3px; width: 20px; height: 20px; border-radius: 5px; background: Theme.field;
-            Glyph { x: 2px; y: 2px; width: 16px; height: 16px; icon-key: root.item.pinned ? "pinned" : "star"; colorize: root.item.pinned ? Theme.accent : Theme.muted; }
+            Glyph { x: 2px; y: 2px; width: 16px; height: 16px; icon-key: root.item.pinned ? "pinned" : "pin"; colorize: root.item.pinned ? Theme.accent : Theme.muted; }
             ResultTouchArea {
                 hovered => { root.hovered(root.item.id); }
                 clicked => { root.pin-toggled(root.item.id); }
@@ -488,6 +495,7 @@ export component HomeSection inherits Rectangle {
     in property <string> selected-id;
     in property <bool> entered;
     in property <bool> reorderable: false;
+    in property <bool> pinnable: true;
     callback hovered(string);
     callback chosen(string);
     callback context-menu(string);
@@ -543,6 +551,7 @@ export component HomeSection inherits Rectangle {
         entered: root.entered;
         order: Math.mod(index, root.columns);
         reorderable: root.reorderable;
+        pinnable: root.pinnable;
         reorder-index: index;
         dragging: root.drag-active && index == root.drag-from;
         hovered(id) => { root.hovered(id); }
@@ -632,7 +641,7 @@ export component ResultRow inherits Rectangle {
         context-menu => { root.context-menu(root.item.id); }
         if root.pinnable: ResultTouchArea {
             x: parent.width - 77px; y: 12px; width: 34px; height: 30px;
-            Glyph { x: 9px; y: 6px; width: 18px; height: 18px; icon-key: root.item.pinned ? "pinned" : "star"; colorize: Theme.muted; }
+            Glyph { x: 9px; y: 6px; width: 18px; height: 18px; icon-key: root.item.pinned ? "pinned" : "pin"; colorize: Theme.muted; }
             hovered => { root.hovered(root.item.id); }
             clicked => { root.pin-toggled(root.item.id); }
         }

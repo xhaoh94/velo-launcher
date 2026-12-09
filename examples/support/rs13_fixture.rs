@@ -244,7 +244,7 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
         }
         "update" | "update-download" | "update-download-unknown" => {
             app.invoke_show_appearance(true);
-            app.set_settings_tab(4);
+            app.set_settings_tab(3);
             app.set_update_available(true);
             app.set_update_release_label("v0.11.1 · 2026-11-19".into());
             app.set_update_notes(concat!(
@@ -276,7 +276,7 @@ pub fn prepare(app: &AppWindow, scene: &str, dark: bool) {
         _ => {
             if scene == "settings-2-arke" {
                 app.invoke_show_appearance(true);
-                app.set_settings_tab(2);
+                app.set_settings_tab(1);
             } else if let Some(tab) = scene.strip_prefix("settings-") {
                 app.invoke_show_appearance(true);
                 app.set_settings_tab(tab.trim_end_matches("-bottom").parse().unwrap_or(0));
