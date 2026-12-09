@@ -212,9 +212,15 @@ impl Controller {
                     "settings_theme_segment_updates_draft",
                 )?;
                 crate::interaction_probe::click(app, 763.0, 270.0);
-                self.check(app.get_settings_draft().theme == 1, "settings_theme_light_segment")?;
+                self.check(
+                    app.get_settings_draft().theme == 1,
+                    "settings_theme_light_segment",
+                )?;
                 crate::interaction_probe::click(app, 642.0, 270.0);
-                self.check(app.get_settings_draft().theme == 0, "settings_theme_system_segment")?;
+                self.check(
+                    app.get_settings_draft().theme == 0,
+                    "settings_theme_system_segment",
+                )?;
                 self.picture(app, "settings-light.png".into())?;
                 app.set_dark_theme(true);
                 self.stage.set(11);
