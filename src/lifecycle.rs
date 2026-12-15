@@ -500,6 +500,9 @@ impl Controller {
         // Run this after show-import(false), which can restore the panel when
         // returning from the custom-items editor.
         app.invoke_show_appearance(false);
+        // Leaving the launcher discards the current query so the next open
+        // starts from the home view instead of restoring old search text.
+        app.invoke_clear_input();
         app.set_drop_hovering(false);
         app.set_native_focused(false);
         app.set_native_composing(false);

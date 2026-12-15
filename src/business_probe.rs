@@ -167,8 +167,8 @@ impl Controller {
                     "late_refresh_does_not_show_hidden_window",
                 )?;
                 self.assert(
-                    app.get_input_text() == QUERY,
-                    "hide_and_refresh_keep_session_query",
+                    app.get_input_text().is_empty() && app.get_is_home(),
+                    "hide_clears_search_text",
                 )?;
                 self.assert(
                     !Self::has_icon(app),
